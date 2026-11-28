@@ -409,6 +409,7 @@ function render(now, s) {
   ctx.setTransform(s, 0, 0, s, 0, 0);
   if (facing === 'user') { ctx.setTransform(-s, 0, 0, s, W * s, 0); }
   drawScene(vid, W, H, faces.map(function (tr) { return function () { return headFrame(predicted(tr, now), tr, now); }; }));
+  ctx.setTransform(1, 0, 0, 1, 0, 0); drawFrame(ctx, W * s, H * s); /* el marco no se espeja */
 }
 
 /* dibuja la imagen de fondo y una máscara por cada marco (frames: funciones que arman el marco de cada cabeza) */
@@ -528,11 +529,11 @@ $('flip').addEventListener('click', function () {
 $('ttl').addEventListener('click', function () { var el = $('stats'); el.hidden = !el.hidden; if (still) { showStill(); } else { showStats(); } });
 
 /* ---------- Selector ---------- */
-$('chips').innerHTML = MASKS.map(function (m) { return '<button class="chip" type="button" data-m="' + m.id + '" aria-pressed="' + (m.id === mask) + '">' + m.name + '</button>'; }).join('');
+$('chips').innerHTML = '<span class="lab">Máscara</span>' + MASKS.map(function (m) { return '<button class="chip" type="button" data-m="' + m.id + '" aria-pressed="' + (m.id === mask) + '">' + m.name + '</button>'; }).join('');
 $('chips').addEventListener('click', function (e) {
   var b = e.target.closest('[data-m]'); if (!b) { return; }
   mask = b.dataset.m;
-  [].forEach.call(this.children, function (c) { c.setAttribute('aria-pressed', String(c === b)); });
+  [].forEach.call(this.querySelectorAll('[data-m]'), function (c) { c.setAttribute('aria-pressed', String(c === b)); });
   if (still) { drawStill(); }
 });
 
@@ -556,23 +557,104 @@ function photo() {
   if (!running || !cv.width) { return; }
   var s = Math.max(1, vid.videoWidth / cv.width);
   faces = tracks.filter(function (tr) { return tr.pts; });
-  saveJpg(banded(Math.round(cv.width * s), Math.round(cv.height * s), function () { render(performance.now(), s); }));
+  saveJpg(capture(Math.round(cv.width * s), Math.round(cv.height * s), function () { render(performance.now(), s); }));
 }
 
-/* arma la imagen final: lo que dibuja draw (W×H) y debajo la franja verde con el logo */
-function banded(W, H, draw) {
-  var band = Math.round(W * 0.12), out = document.createElement('canvas'); out.width = W; out.height = H + band;
-  var o = out.getContext('2d'), keep = ctx;
-  ctx = o;
+/* dibuja en un lienzo aparte de W×H (el marco ya va adentro del cuadro, igual que en la vista previa) */
+function capture(W, H, draw) {
+  var out = document.createElement('canvas'); out.width = W; out.height = H;
+  var keep = ctx; ctx = out.getContext('2d');
   try { draw(); } finally { ctx = keep; }
-  o.setTransform(1, 0, 0, 1, 0, 0);
-  o.fillStyle = '#1F3A12'; o.fillRect(0, H, W, band);
-  var pad = band * 0.2;
-  if (logo.complete && logo.naturalWidth) { var lh = band * 0.56, lw = lh * logo.naturalWidth / logo.naturalHeight; o.drawImage(logo, pad, H + (band - lh) / 2, lw, lh); }
-  o.fillStyle = '#F4F7D9'; o.font = '700 ' + Math.round(band * 0.26) + 'px system-ui,sans-serif'; o.textAlign = 'right'; o.textBaseline = 'middle';
-  o.fillText('equipo FAA! 2026', W - pad, H + band / 2);
   return out;
 }
+
+/* ---------- Marcos: con las piezas de la identidad del FAA! 2026 (las mismas de la guía y los juegos) ---------- */
+function img(src) { var i = new Image(); i.src = src; return i; }
+var ART = {
+  sFaa: img('../juego/escenarios/sello-faa.webp'), s26: img('../juego/escenarios/sello-26.webp'), sello: img('../juego/escenarios/sello.webp'),
+  franjas: img('../juego/escenarios/franjas.webp'), faa: img('../juego/escenarios/faa.webp'), liquido: img('../juego/escenarios/liquido.webp'),
+  n26: img('../juego/n26.png'), cine: img('../juego/escenarios/cine.webp')
+};
+function ok(i) { return i.complete && i.naturalWidth > 0; }
+/* dibuja una imagen con su proporción, a lo alto h, desde (x, y); ax/ay: 0 = borde izquierdo/superior, 1 = derecho/inferior */
+function put(o, i, x, y, h, ax, ay, rot) {
+  if (!ok(i)) { return; }
+  var w = h * i.naturalWidth / i.naturalHeight;
+  o.save(); o.translate(x, y); if (rot) { o.rotate(rot); } o.drawImage(i, -w * ax, -h * ay, w, h); o.restore();
+}
+/* borde de grosor t (abajo tb) relleno con una textura de la identidad; tile: ancho de cada repetición */
+function border(o, W, H, t, tb, i, tile, fallback) {
+  o.save(); o.beginPath(); o.rect(0, 0, W, H);
+  var r = t * 0.6, x0 = t, y0 = t, x1 = W - t, y1 = H - tb;
+  o.moveTo(x0 + r, y0); o.arcTo(x0, y0, x0, y1, r); o.arcTo(x0, y1, x1, y1, r); o.arcTo(x1, y1, x1, y0, r); o.arcTo(x1, y0, x0, y0, r); o.closePath();
+  var pat = ok(i) ? o.createPattern(i, 'repeat') : null;
+  if (pat && pat.setTransform) { var k = tile / i.naturalWidth; pat.setTransform(new DOMMatrix([k, 0, 0, k, 0, 0])); o.fillStyle = pat; }
+  else { o.fillStyle = fallback; }
+  o.fill('evenodd'); o.restore();
+}
+function logoPill(o, cx, cy, h) {
+  if (!ok(logo)) { return; }
+  var lw = h * logo.naturalWidth / logo.naturalHeight, px = h * 0.45, py = h * 0.32;
+  o.fillStyle = '#1F3A12'; o.beginPath();
+  if (o.roundRect) { o.roundRect(cx - lw / 2 - px, cy - h / 2 - py, lw + 2 * px, h + 2 * py, h); } else { o.rect(cx - lw / 2 - px, cy - h / 2 - py, lw + 2 * px, h + 2 * py); }
+  o.fill(); o.drawImage(logo, cx - lw / 2, cy - h / 2, lw, h);
+}
+var FRAMES = [
+  { id: 'none', name: 'Sin marco', draw: function () {} },
+  { id: 'franja', name: 'Franja', draw: function (o, W, H, u) {
+    var b = u * 0.13, pad = b * 0.28;
+    o.fillStyle = '#1F3A12'; o.fillRect(0, H - b, W, b);
+    put(o, logo, pad, H - b / 2, b * 0.5, 0, 0.5);
+    o.fillStyle = '#F4F7D9'; o.font = '700 ' + Math.round(b * 0.24) + 'px system-ui,sans-serif'; o.textAlign = 'right'; o.textBaseline = 'middle';
+    o.fillText('equipo FAA! 2026', W - pad, H - b / 2);
+  } },
+  { id: 'sellos', name: 'Sellos', draw: function (o, W, H, u) {
+    var d = u * 0.27;
+    put(o, ART.sFaa, u * 0.04, u * 0.04, d, 0, 0, -0.12);
+    put(o, ART.s26, W - u * 0.04, H - u * 0.04, d * 1.05, 1, 1, 0.1);
+  } },
+  { id: 'franjas', name: 'Franjas', draw: function (o, W, H, u) {
+    var t = u * 0.055, tb = u * 0.15;
+    border(o, W, H, t, tb, ART.franjas, u * 0.5, '#E9C77A');
+    logoPill(o, W / 2, H - tb / 2, tb * 0.36);
+  } },
+  { id: 'rosa', name: 'Rosa', draw: function (o, W, H, u) {
+    var t = u * 0.06;
+    border(o, W, H, t, t, ART.faa, u * 0.55, '#FF0F5C');
+    put(o, ART.s26, W - t * 0.4, H - t * 0.4, u * 0.24, 1, 1, 0.12);
+  } },
+  { id: 'liquido', name: 'Líquido', draw: function (o, W, H, u) {
+    var t = u * 0.06;
+    border(o, W, H, t, t, ART.liquido, u * 0.8, '#D9A24A');
+    put(o, ART.n26, t * 0.6, H - t * 0.6, u * 0.2, 0, 1, -0.08);
+    put(o, ART.sello, W - t * 0.5, t * 0.5, u * 0.22, 1, 0, 0.1);
+  } },
+  { id: 'esferas', name: 'Esferas', draw: function (o, W, H, u) {
+    var ball = function (x, y, r) {
+      var g = o.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.05, x, y, r);
+      g.addColorStop(0, '#E8894A'); g.addColorStop(0.55, '#B4511F'); g.addColorStop(1, '#6E260C');
+      o.fillStyle = g; o.beginPath(); o.arc(x, y, r, 0, Math.PI * 2); o.fill();
+      o.strokeStyle = '#A9C9C6'; o.lineWidth = r * 0.07; o.stroke();
+    };
+    ball(W + u * 0.04, -u * 0.04, u * 0.3); ball(-u * 0.04, H + u * 0.04, u * 0.3);
+    put(o, logo, W - u * 0.035, u * 0.035, u * 0.075, 1, 0);
+    put(o, ART.n26, u * 0.015, H - u * 0.015, u * 0.17, 0, 1);
+  } }
+];
+var frame = 'franja';
+try { var fsv = localStorage.getItem('faa26-marco'); if (FRAMES.some(function (x) { return x.id === fsv; })) { frame = fsv; } } catch (e) {}
+function drawFrame(o, W, H) {
+  var fr = FRAMES.filter(function (x) { return x.id === frame; })[0];
+  if (fr) { o.save(); fr.draw(o, W, H, Math.min(W, H)); o.restore(); }
+}
+$('frames').innerHTML = '<span class="lab">Marco</span>' + FRAMES.map(function (x) { return '<button class="chip" type="button" data-f="' + x.id + '" aria-pressed="' + (x.id === frame) + '">' + x.name + '</button>'; }).join('');
+$('frames').addEventListener('click', function (e) {
+  var b = e.target.closest('[data-f]'); if (!b || recording) { return; }
+  frame = b.dataset.f;
+  try { localStorage.setItem('faa26-marco', frame); } catch (er) {}
+  [].forEach.call(this.querySelectorAll('[data-f]'), function (c) { c.setAttribute('aria-pressed', String(c === b)); });
+  if (still) { drawStill(); }
+});
 function saveJpg(out) {
   var fl = $('flash'); fl.classList.add('on'); setTimeout(function () { fl.classList.remove('on'); }, 60);
   out.toBlob(function (blob) { if (blob) { save(blob, 'faa2026-' + stamp() + '.jpg'); } }, 'image/jpeg', 0.95);
@@ -621,7 +703,7 @@ function stopRec() {
 }
 
 $('shot').addEventListener('click', function () {
-  if (still) { saveJpg(banded(still.W, still.H, drawStill)); return; }
+  if (still) { saveJpg(capture(still.W, still.H, drawStill)); return; }
   if (mode === 'foto') { photo(); }
   else if (recording) { stopRec(); }
   else if (running) { startRec(); }
@@ -695,7 +777,7 @@ function loadHeavy() {
       CANF = prepModel(r[2].map(function (q) { return [q[1], q[2], q[3]]; }), r[2].map(function () { return 1; }));
       return Promise.all([
         create('FaceDetector', r[0], { runningMode: 'IMAGE', minDetectionConfidence: 0.45 }),
-        create('FaceLandmarker', r[1], { runningMode: 'IMAGE', numFaces: 3, minFaceDetectionConfidence: 0.3, minFacePresenceConfidence: 0.3 })
+        create('FaceLandmarker', r[1], { runningMode: 'IMAGE', numFaces: 3, minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.6 })
       ]);
     }).then(function (t) { return { fd: t[0], lm: t[1] }; });
     heavyP.catch(function () { heavyP = null; prog.heavy = false; });
@@ -788,6 +870,7 @@ function analyze(src, W, H, m) {
 function drawStill() {
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   drawScene(still.src, still.W, still.H, still.heads.map(function (h) { return h.mk; }));
+  ctx.setTransform(1, 0, 0, 1, 0, 0); drawFrame(ctx, still.W, still.H);
 }
 function showStill() {
   if (cv.width !== still.W || cv.height !== still.H) { cv.width = still.W; cv.height = still.H; }
