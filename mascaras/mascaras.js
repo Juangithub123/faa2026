@@ -776,7 +776,7 @@ function loadHeavy() {
       CANON = r[2].map(function (q) { return q[0]; });
       CANF = prepModel(r[2].map(function (q) { return [q[1], q[2], q[3]]; }), r[2].map(function () { return 1; }));
       return Promise.all([
-        create('FaceDetector', r[0], { runningMode: 'IMAGE', minDetectionConfidence: 0.45 }),
+        create('FaceDetector', r[0], { runningMode: 'IMAGE', minDetectionConfidence: 0.25 }),
         create('FaceLandmarker', r[1], { runningMode: 'IMAGE', numFaces: 3, minFaceDetectionConfidence: 0.5, minFacePresenceConfidence: 0.6 })
       ]);
     }).then(function (t) { return { fd: t[0], lm: t[1] }; });
@@ -809,31 +809,87 @@ function overlap(a, b) {
   var I = ix * iy, sa = a.w * a.h, sb = b.w * b.h;
   return Math.max(I / (sa + sb - I), I / Math.min(sa, sb) * 0.5);
 }
-function findFaces(src, W, H, fd) {
-  var L = Math.max(W, H), minT = Math.max(256, L / 8), cands = [], tc = document.createElement('canvas'), tx = tc.getContext('2d'), tiles = 0;
-  for (var t = L; t >= minT * 0.99; t /= 2) {
-    var tw = Math.min(W, Math.round(t)), th = Math.min(H, Math.round(t)), k = Math.min(1, 384 / Math.max(tw, th));
-    tc.width = Math.round(tw * k); tc.height = Math.round(th * k);
-    steps(H, th).forEach(function (y) {
-      steps(W, tw).forEach(function (x) {
-        tx.drawImage(src, x, y, tw, th, 0, 0, tc.width, tc.height); tiles++;
-        var res = fd.detect(tc);
-        (res.detections || []).forEach(function (d) {
-          var b = d.boundingBox, sc = d.categories && d.categories[0] ? d.categories[0].score : 0;
-          cands.push({ x: x + b.originX / k, y: y + b.originY / k, w: b.width / k, h: b.height / k, sc: sc,
-            kp: (d.keypoints || []).map(function (q) { return [x + q.x * tw, y + q.y * th, 0]; }) });
-        });
+/* Ajustes de la búsqueda (con ?debug se pueden cambiar desde la consola: window.__det) */
+var DET = {
+  minFace: 14,     /* cara más chica que se busca, en píxeles de la foto */
+  factor: 0.72,    /* cuánto se achica el mosaico de una escala a la siguiente */
+  thr: 0.35,       /* confianza mínima del detector (el modelo pesado después filtra los falsos) */
+  enhance: true,   /* segunda pasada sobre una copia en grises con el contraste ecualizado */
+  flip: true,      /* tercera pasada con la foto espejada (ayuda con las caras de perfil) */
+  sure: 0.6,       /* debajo de esto, la candidata necesita la segunda opinión del detector */
+  budget: 650,     /* tope de mosaicos por pasada */
+  maxCands: 160    /* tope de candidatas que pasan por el modelo pesado */
+};
+try { var dq = /[?&]det=([^&]+)/.exec(location.search); if (dq) { var dj = JSON.parse(decodeURIComponent(dq[1])); for (var dk in dj) { DET[dk] = dj[dk]; } } } catch (e) {}
+/* copia en grises con el histograma ecualizado: saca los tintes de las luces de escenario y levanta las sombras */
+function enhanced(src, W, H) {
+  var c = document.createElement('canvas'); c.width = W; c.height = H;
+  var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0);
+  var im = x.getImageData(0, 0, W, H), d = im.data, n = W * H, hist = new Uint32Array(256), i, v;
+  var g = new Uint8Array(n);
+  for (i = 0; i < n; i++) { v = (d[i * 4] * 77 + d[i * 4 + 1] * 150 + d[i * 4 + 2] * 29) >> 8; g[i] = v; hist[v]++; }
+  var lut = new Uint8Array(256), acc = 0;
+  for (i = 0; i < 256; i++) { acc += hist[i]; lut[i] = Math.round(255 * acc / n); }
+  for (i = 0; i < n; i++) { v = (lut[g[i]] * 3 + g[i]) >> 2; d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; }
+  x.putImageData(im, 0, 0);
+  return c;
+}
+function mirrored(src, W, H) {
+  var c = document.createElement('canvas'); c.width = W; c.height = H;
+  var x = c.getContext('2d'); x.translate(W, 0); x.scale(-1, 1); x.drawImage(src, 0, 0);
+  return c;
+}
+/* lista de mosaicos de una variante: de la foto entera hasta mosaicos donde la cara más chica ocupa ~1/8 */
+function tilesFor(W, H) {
+  var L = Math.max(W, H), minT = Math.max(96, DET.minFace * 8) * Math.max(1, L / 2048), out;
+  /* tope de trabajo: en fotos muy grandes se resigna la cara más chica antes que tardar una eternidad */
+  do {
+    out = [];
+    for (var t = L; t >= minT * 0.99; t *= DET.factor) {
+      var tw = Math.min(W, Math.round(t)), th = Math.min(H, Math.round(t));
+      steps(H, th).forEach(function (y) { steps(W, tw).forEach(function (x) { out.push([x, y, tw, th]); }); });
+    }
+    minT *= 1.2;
+  } while (out.length > DET.budget);
+  return out;
+}
+function pause() { return new Promise(function (ok) { setTimeout(ok, 0); }); }
+/* pasa el detector por todos los mosaicos de todas las variantes; va avisando el progreso */
+function findFaces(vars, W, H, fd, onProg) {
+  var tl = tilesFor(W, H), jobs = [], cands = [], tc = document.createElement('canvas'), tx = tc.getContext('2d'), i = 0;
+  vars.forEach(function (v) { tl.forEach(function (t) { jobs.push([v, t]); }); });
+  function run() {
+    var t0 = performance.now();
+    while (i < jobs.length && performance.now() - t0 < 40) {
+      var v = jobs[i][0], t = jobs[i][1], x = t[0], y = t[1], tw = t[2], th = t[3], k = Math.min(1, 256 / Math.max(tw, th));
+      var cw = Math.max(1, Math.round(tw * k)), ch = Math.max(1, Math.round(th * k));
+      if (tc.width !== cw || tc.height !== ch) { tc.width = cw; tc.height = ch; }
+      tx.drawImage(v.c, x, y, tw, th, 0, 0, cw, ch);
+      (fd.detect(tc).detections || []).forEach(function (d) {
+        var b = d.boundingBox, sc = d.categories && d.categories[0] ? d.categories[0].score : 0;
+        if (sc < DET.thr) { return; }
+        var bx = x + b.originX / k, kp = (d.keypoints || []).map(function (q) { return [x + q.x * tw, y + q.y * th, 0]; });
+        if (v.flip) { /* vuelve a las coordenadas de la foto original (y los puntos izquierdo/derecho se intercambian) */
+          bx = W - bx - b.width / k;
+          kp = kp.map(function (q) { return [W - q[0], q[1], 0]; });
+          if (kp.length >= 6) { kp = [kp[1], kp[0], kp[2], kp[3], kp[5], kp[4]]; }
+        }
+        cands.push({ x: bx, y: y + b.originY / k, w: b.width / k, h: b.height / k, sc: sc, kp: kp, v: v.id });
       });
-    });
+      i++;
+    }
+    onProg(i / jobs.length);
+    if (i < jobs.length) { return pause().then(run); }
+    cands.sort(function (a, b) { return b.sc - a.sc; });
+    var keep = [];
+    cands.forEach(function (c) { if (keep.length < DET.maxCands && !keep.some(function (q) { return overlap(q, c) > 0.3; })) { keep.push(c); } });
+    return { list: keep, tiles: jobs.length };
   }
-  cands.sort(function (a, b) { return b.sc - a.sc; });
-  var keep = [];
-  cands.forEach(function (c) { if (!keep.some(function (q) { return overlap(q, c) > 0.3; })) { keep.push(c); } });
-  return { list: keep, tiles: tiles };
+  return run();
 }
 /* recorta alrededor de una cara y la pasa por el modelo pesado; devuelve los 478 puntos en píxeles de la foto */
-function refine(src, W, H, c, lm, cc, cx) {
-  var side = Math.max(c.w, c.h) * 2.6, x0 = c.x + c.w / 2 - side / 2, y0 = c.y + c.h / 2 - side / 2;
+function refine(src, W, H, c, lm, cc, cx, grow) {
+  var side = Math.max(c.w, c.h) * (grow || 2.6), x0 = c.x + c.w / 2 - side / 2, y0 = c.y + c.h / 2 - side / 2;
   var S = Math.round(Math.max(256, Math.min(512, side))), k = S / side;
   cc.width = S; cc.height = S; cx.fillStyle = '#000'; cx.fillRect(0, 0, S, S);
   var sx = Math.max(0, x0), sy = Math.max(0, y0), ex = Math.min(W, x0 + side), ey = Math.min(H, y0 + side);
@@ -845,26 +901,93 @@ function refine(src, W, H, c, lm, cc, cx) {
   return best.map(function (q) { return [x0 + q.x * side, y0 + q.y * side, 0]; });
 }
 
-function analyze(src, W, H, m) {
-  var t0 = performance.now(), found = findFaces(src, W, H, m.fd), cc = document.createElement('canvas'), cx = cc.getContext('2d');
-  var heads = [], fl = W * 1.6, nMesh = 0;
-  found.list.forEach(function (c) {
-    var L = refine(src, W, H, c, m.lm, cc, cx), P, eye, mk;
-    if (L) {
-      P = CANON.map(function (i) { return L[i]; });
-      eye = [(L[33][0] + L[133][0] + L[362][0] + L[263][0]) / 4, (L[33][1] + L[133][1] + L[362][1] + L[263][1]) / 4];
-      mk = (function (P) { return function () { return posFit(P, CANF, fl, CAL); }; })(P);
-      nMesh++;
-    } else if (c.sc >= 0.75 && c.kp.length >= 6) {
-      /* el modelo pesado no la confirmó pero el detector está muy seguro: se usa la pose de 6 puntos, como en vivo */
-      P = c.kp.slice(0, 6); eye = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2];
-      mk = (function (P) { return function () { return posFit(P, CAN6, fl); }; })(P);
-    } else { return; }
-    var span = Math.max(c.w, c.h);
-    if (heads.some(function (h) { return Math.hypot(h.eye[0] - eye[0], h.eye[1] - eye[1]) < span * 0.3; })) { return; }
-    heads.push({ eye: eye, mk: mk, mesh: !!L });
+/* segunda opinión para las candidatas dudosas: el detector otra vez, sobre un recorte donde la cara ocupa un tercio */
+function recheck(src, W, H, c, fd, cc, cx) {
+  var side = Math.max(c.w, c.h) * 3, x0 = c.x + c.w / 2 - side / 2, y0 = c.y + c.h / 2 - side / 2, S = 192, k = S / side;
+  cc.width = S; cc.height = S; cx.fillStyle = '#000'; cx.fillRect(0, 0, S, S);
+  var sx = Math.max(0, x0), sy = Math.max(0, y0), ex = Math.min(W, x0 + side), ey = Math.min(H, y0 + side);
+  if (ex <= sx || ey <= sy) { return 0; }
+  cx.drawImage(src, sx, sy, ex - sx, ey - sy, (sx - x0) * k, (sy - y0) * k, (ex - sx) * k, (ey - sy) * k);
+  var best = 0;
+  (fd.detect(cc).detections || []).forEach(function (d) {
+    var b = d.boundingBox, sc = d.categories && d.categories[0] ? d.categories[0].score : 0;
+    if (Math.hypot(b.originX + b.width / 2 - S / 2, b.originY + b.height / 2 - S / 2) < S * 0.2) { best = Math.max(best, sc); }
   });
-  return { heads: heads, tiles: found.tiles, cands: found.list.length, mesh: nMesh, ms: performance.now() - t0, dlg: m.lm.dlg };
+  return best;
+}
+
+/* color de la zona de la cara: cuánto más rojo que azul (la piel, aun con luces de color) y qué parte está quemada (focos) */
+function colorOf(src, c) {
+  var x = Math.max(0, Math.round(c.x)), y = Math.max(0, Math.round(c.y)), w = Math.max(1, Math.min(src.width - x, Math.round(c.w))), h = Math.max(1, Math.min(src.height - y, Math.round(c.h)));
+  var d = src.getContext('2d').getImageData(x, y, w, h).data, n = w * h, rb = 0, white = 0;
+  for (var i = 0; i < n; i++) { var r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2]; rb += r - b; if (0.3 * r + 0.59 * g + 0.11 * b > 235) { white++; } }
+  return { rb: rb / n, white: white / n };
+}
+/* las caras dudosas se comparan con las seguras de la misma foto: si no tienen tono de piel (o son un foco), afuera */
+function colorFilter(heads) {
+  var sure = heads.filter(function (h) { return h.sc >= 0.85; }).map(function (h) { return h.col.rb; }).sort(function (a, b) { return a - b; });
+  var ref = sure.length >= 3 ? sure[Math.floor(sure.length / 2)] : null;
+  /* una cara mucho más chica que cae sobre el cuerpo de otra (cuello, remera, un estampado) no es una persona */
+  heads = heads.filter(function (h) {
+    return !heads.some(function (o) {
+      if (o === h || !o.mesh || o.span < h.span * 2) { return false; }
+      var big = o.span >= h.span * 4, dx = Math.abs(h.eye[0] - o.eye[0]), dy = h.eye[1] - o.eye[1];
+      return dx < o.span * (big ? 1.5 : 1) && dy > o.span * 0.5 && dy < o.span * (big ? 6 : 3);
+    });
+  });
+  return heads.filter(function (h) {
+    if (h.sc >= 0.7) { return true; }
+    if (h.col.white > 0.1) { return false; }
+    return !(ref !== null && ref > 30 && h.col.rb < ref * 0.35);
+  });
+}
+
+/* Proceso completo, por pasos que no traban la página:
+   1) variantes de la foto (original, contraste ecualizado, espejada)
+   2) detector rápido en mosaicos de muchas escalas sobre cada variante
+   3) cada candidata se confirma con el modelo pesado: en la foto original, si no en la ecualizada, y si no con un recorte más amplio
+   4) si nada la confirma pero el detector estaba muy seguro, queda con la pose de 6 puntos */
+function analyze(src, W, H, m, onProg) {
+  var t0 = performance.now(), vars = [{ c: src, id: 0 }], enh = null;
+  if (DET.enhance) { enh = enhanced(src, W, H); vars.push({ c: enh, id: 1 }); }
+  if (DET.flip) { vars.push({ c: mirrored(src, W, H), flip: true, id: 2 }); }
+  var cc = document.createElement('canvas'), cx = cc.getContext('2d'), heads = [], fl = W * 1.6, nMesh = 0, rescued = 0;
+  return findFaces(vars, W, H, m.fd, function (p) { onProg(p * 0.7); }).then(function (found) {
+    var list = found.list, i = 0;
+    function run() {
+      var t1 = performance.now();
+      while (i < list.length && performance.now() - t1 < 40) {
+        var c = list[i++], P, eye, mk, how = 0, L;
+        if (c.sc < DET.sure) {
+          var sc2 = Math.max(recheck(src, W, H, c, m.fd, cc, cx), enh ? recheck(enh, W, H, c, m.fd, cc, cx) : 0);
+          if (sc2 < DET.sure) { continue; }
+          c.sc0 = c.sc; c.sc = Math.max(c.sc, sc2);
+        }
+        L = refine(src, W, H, c, m.lm, cc, cx);
+        if (!L && enh) { L = refine(enh, W, H, c, m.lm, cc, cx); if (L) { rescued++; how = 1; } }
+        if (!L) { L = refine(src, W, H, c, m.lm, cc, cx, 3.6); if (L) { rescued++; how = 2; } }
+        if (L) {
+          P = CANON.map(function (j) { return L[j]; });
+          eye = [(L[33][0] + L[133][0] + L[362][0] + L[263][0]) / 4, (L[33][1] + L[133][1] + L[362][1] + L[263][1]) / 4];
+          mk = (function (P) { return function () { return posFit(P, CANF, fl, CAL); }; })(P);
+        } else if (c.sc >= 0.85 && c.kp.length >= 6) {
+          P = c.kp.slice(0, 6); eye = [(P[0][0] + P[1][0]) / 2, (P[0][1] + P[1][1]) / 2];
+          mk = (function (P) { return function () { return posFit(P, CAN6, fl); }; })(P);
+        } else { continue; }
+        var span = Math.max(c.w, c.h);
+        if (heads.some(function (h) { return Math.hypot(h.eye[0] - eye[0], h.eye[1] - eye[1]) < Math.max(span, h.span) * 0.35; })) { continue; }
+        if (L) { nMesh++; }
+        heads.push({ eye: eye, mk: mk, mesh: !!L, span: span, sc: c.sc0 === undefined ? c.sc : c.sc0, v: c.v, how: how, box: [c.x, c.y, c.w, c.h], L: L, col: colorOf(src, c) });
+      }
+      onProg(0.7 + 0.3 * i / Math.max(1, list.length));
+      if (i < list.length) { return pause().then(run); }
+      heads = colorFilter(heads);
+      nMesh = heads.filter(function (h) { return h.mesh; }).length;
+      rescued = heads.filter(function (h) { return h.how > 0; }).length;
+      return { heads: heads, tiles: found.tiles, cands: list.length, mesh: nMesh, rescued: rescued, ms: performance.now() - t0, dlg: m.lm.dlg };
+    }
+    return run();
+  });
 }
 
 function drawStill() {
@@ -876,7 +999,7 @@ function showStill() {
   if (cv.width !== still.W || cv.height !== still.H) { cv.width = still.W; cv.height = still.H; }
   drawStill();
   var el = $('stats'), r = still.info;
-  if (r) { el.textContent = 'Foto ' + still.W + '×' + still.H + ' · ' + still.heads.length + (still.heads.length === 1 ? ' cara' : ' caras') + ' (' + r.mesh + ' con 478 pts) · ' + r.tiles + ' mosaicos · ' + Math.round(r.ms) + ' ms · ' + r.dlg; }
+  if (r) { el.textContent = 'Foto ' + still.W + '×' + still.H + ' · ' + still.heads.length + (still.heads.length === 1 ? ' cara' : ' caras') + ' (' + r.mesh + ' con 478 pts, ' + r.rescued + ' rescatadas) · ' + r.cands + ' candidatas · ' + r.tiles + ' mosaicos · ' + Math.round(r.ms) + ' ms · ' + r.dlg; }
 }
 
 /* el cartel del principio también sirve para «esperando el modelo» */
@@ -913,9 +1036,11 @@ function enterStill(file) {
     prog.lm = 1; showProgress();
     /* se deja dibujar el cartel lleno antes del cálculo, que traba la página un momento */
     return new Promise(function (ok) { setTimeout(ok, 60); }).then(function () {
-      var info = analyze(src, src.width, src.height, r[1]);
+      var h2 = $('ov').querySelector('h2');
+      return analyze(src, src.width, src.height, r[1], function (p) { h2.textContent = 'Buscando caras · ' + Math.round(p * 100) + '%'; $('nivel').setAttribute('y', String(118 - 104 * p)); });
+    }).then(function (info) {
       still = { src: src, W: src.width, H: src.height, heads: info.heads, info: info };
-      if (/debug/.test(location.search)) { window.__still = still; }
+      if (/debug/.test(location.search)) { window.__still = still; window.__det = DET; }
       busy(false); showStill();
       var n = info.heads.length;
       say(n ? (n === 1 ? 'Una cara' : n + ' caras') + ' · tocá el botón para guardar' : 'No encontré caras en esta foto', 4000);
