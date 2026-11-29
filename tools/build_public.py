@@ -96,6 +96,8 @@ for f in ('arte.js', 'juego.js', 'logros.js', 'escenarios', 'side.png', 'back.pn
     copy('juego/' + f)
 for f in ('index.html', 'mascaras.js', 'mp'):
     copy('mascaras/' + f)
+for f in ('index.html', 'visuales.js', 'img'):
+    copy('visuales/' + f)
 
 
 def patch(rel, subs):
@@ -112,6 +114,7 @@ patch('juego/index.html', BACK + [(r'href="\.\./#hoy"', 'href="../#juegos"')])
 patch('juego/carriles/index.html', BACK + [(r'href="\.\./\.\./#hoy"', 'href="../../#juegos"')])
 patch('juego/tera-tiles/index.html', BACK + [(r'href="\.\./\.\./#hoy"', 'href="../../#juegos"')])
 patch('mascaras/index.html', BACK + [(r'<a href="\.\./">', '<a href="../#juegos">')])
+patch('visuales/index.html', BACK + [(r'href="\.\./"', 'href="../#juegos"'), (r'Volver a la guía', 'Volver a la app del FAA!')])
 
 # ---------- calendarios ----------
 subprocess.run([sys.executable, rp('tools', 'build_cal.py'), '--public', op('cal'), BASE], check=True)

@@ -221,7 +221,7 @@ function vJuegos() {
     '<h3 style="margin:18px 0 8px">Tera Tiles</h3><div class="jg">' +
     '<a class="jg-o" href="juego/tera-tiles/"><b>Tera Tiles</b><span>Tocá las notas al ritmo de la música. Solo o sincronizado con otros teléfonos.</span></a></div>' +
     '<h3 style="margin:18px 0 8px">Cámara FAA</h3><div class="jg">' +
-    '<a class="jg-o" href="mascaras/"><b>Cámara FAA</b><span>Fotos y videos con las máscaras de la tera. Todo se procesa en tu teléfono: nada se sube a internet.</span></a></div>';
+    '<a class="jg-o" href="visuales/"><b>Visuales FAA</b><span>Visuales que siguen la música con el micrófono, con la gráfica del festival. Para poner en la fiesta.</span></a><a class="jg-o" href="mascaras/"><b>Cámara FAA</b><span>Fotos y videos con las máscaras de la tera. Todo se procesa en tu teléfono: nada se sube a internet.</span></a></div>';
 }
 
 /* ---------- Más ---------- */
@@ -332,6 +332,7 @@ var HELP = [
   ['¿Cómo agendo una actividad?', 'calendario agendar google iphone samsung outlook aviso recordatorio', '<p>Abrí la actividad y tocá <b>Agendar</b>: Google Calendar u otro calendario (iPhone, Samsung, Outlook). Abajo del Programa podés sumar grupos enteros (todo el festival, proyecciones o talleres) y se actualizan solos si cambia algo.</p>'],
   ['¿Cómo le paso una actividad a alguien?', 'compartir whatsapp invitar amigos', '<p>En la ventana de <b>Agendar</b> está <b>Compartir</b>: manda el evento con los links para agregarlo al calendario. Para mandar toda la app: <b>Más → Compartir la app</b>.</p>'],
   ['¿Cómo funcionan las medallas del juego?', 'medallas logros niveles juego carriles escenarios puntos', '<p>En el juego de carriles cada cosa que hacés suma: metros, fichas, saltos, salvadas por un pelo, poderes y más. Hay medallas de bronce a leyenda y algunas secretas.</p><p>Cada medalla da puntos y los puntos te suben de <b>nivel</b>. Subiendo de nivel se desbloquean <b>escenarios</b> nuevos para el cielo, con las tramas del festival. Las medallas quedan guardadas en tu teléfono.</p>'],
+  ['¿Qué son las Visuales FAA?', 'visuales vj fiesta musica microfono pantalla efectos calidoscopio strobo', '<p>En <b>Juegos → Visuales FAA</b>: visuales que se arman solas con la gráfica del festival y siguen la música con el micrófono del teléfono. Cada 30 a 60 segundos cambian de efecto (calidoscopio, túnel, chaser, sellos, franjas, líquido, letras) y de paleta. No tienen controles: tocá la pantalla para ver los botones de volver y pantalla completa. El sonido se analiza en el teléfono y no se graba. Tienen destellos.</p>'],
   ['¿Dónde queda cada lugar?', 'mapa sedes lugares direccion ubicacion como llegar caminar', '<p>En <b>Mapa</b>: las sedes del día numeradas en orden, el recorrido con el tiempo a pie y <b>Cómo llegar</b> en cada sede.</p><p>' + go2('mapa', 'Abrir el mapa') + '</p>'],
   ['¿Y el cronograma en PDF?', 'pdf cronograma descargar imprimir', '<p>Con el botón <b>Cronograma</b> de arriba: compartir, descargar o ver.</p>'],
   ['¿Qué son los juegos y la cámara?', 'juegos sonidista tera tiles camara mascaras fotos', '<p>En <b>Juegos</b>: ¡Corre, sonidista! (dos modos), Tera Tiles y la Cámara FAA con las máscaras de la tera. La cámara procesa todo en tu teléfono: no se sube nada.</p><p>' + go2('juegos', 'Ir a Juegos') + '</p>'],

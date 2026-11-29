@@ -35,7 +35,7 @@ self.addEventListener('fetch', function (e) {
   }
   if (url.origin !== location.origin) { return; }
   var p = url.pathname;
-  if (p.indexOf('/mascaras/') > -1) { netFirst(e, req, MASK); return; }
+  if (p.indexOf('/mascaras/') > -1 || p.indexOf('/visuales/') > -1) { netFirst(e, req, MASK); return; }
   if (p.indexOf('/juego/') > -1) { netFirst(e, req, GAME); return; }
   if (p.indexOf('/cal/') > -1 || /\/datos\.json$/.test(p)) { netFirst(e, req, VERSION); return; }
   if (req.mode === 'navigate') { e.respondWith(fetch(req).catch(function () { return caches.match('index.html'); })); return; }

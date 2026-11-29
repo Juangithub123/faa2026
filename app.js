@@ -549,6 +549,7 @@ function vMas() {
   ex.push(['luces', 'Luces FAA!', 'Tu teléfono se ilumina con el show']);
   /* el emisor (el que manda las escenas) solo aparece con el perfil de Juan Schor */
   if (me() && me().n === 'Juan Schor') { ex.push(['emisor', 'Emisor de luces', 'Mandar escenas a los teléfonos']); }
+  ex.push(['visuales', 'Visuales FAA', 'Visuales que siguen la música, para la fiesta']);
   var row = function (x) { return '<li><button type="button" ' + (x[0] === '?' ? 'data-act="help"' : 'data-go="' + x[0] + '"') + '><b>' + x[1] + '</b><span>' + x[2] + '</span></button></li>'; };
   var rowEx = function (x) { return '<li><button type="button" data-act="' + x[0] + '"><b>' + x[1] + '</b><span>' + x[2] + '</span></button></li>'; };
   return head('Más', '') + '<ul class="menu">' + it.map(row).join('') + '</ul>' +
@@ -664,6 +665,7 @@ document.addEventListener('click', function (e) {
   else if (act === 'camara') { location.href = 'mascaras/'; }
   else if (act === 'luces') { location.href = 'luces/'; }
   else if (act === 'emisor') { location.href = 'luces/emisor.html'; }
+  else if (act === 'visuales') { location.href = 'visuales/'; }
   else if (act === 'juego-close') { $('juegosheet').close(); }
   else if (act === 'pdf-share') { sharePdf(); }
   else if (act === 'map-mine') { S.map.mine = true; S.map.focus = ''; go('mapa'); }
@@ -694,6 +696,7 @@ var HELP = [
   ['¿Cómo comparto o descargo el cronograma?', 'pdf cronograma compartir descargar whatsapp', '<p>Con el botón <b>Cronograma</b> de arriba: lo podés compartir (por ejemplo por WhatsApp), descargar o ver.</p>'],
   ['¿Cómo me entero si cambia algo?', 'avisos novedades notificaciones cambios campanita', '<p>Cuando se publica un cambio, la guía muestra un mensaje y lo suma a <b>Novedades</b> (la campanita de arriba, con un numerito). En <b>Ajustes</b> podés activar los avisos del teléfono.</p><p>' + go2('novedades', 'Ver Novedades') + '</p>'],
   ['¿Cómo funcionan las medallas del juego?', 'medallas logros niveles juego carriles codigo coleccionistas escenarios puntos', '<p>En el juego de carriles cada cosa que hacés suma: metros, fichas, saltos, salvadas por un pelo, poderes y más. Hay medallas de bronce a leyenda y algunas secretas.</p><p>Cada medalla da puntos y los puntos te suben de <b>nivel</b>. Subiendo de nivel se desbloquean <b>escenarios</b> nuevos para el cielo, con las tramas del festival.</p><p>Las medallas se guardan en tu teléfono. Si anotás una toma en el ranking con tu apodo, también suman en el <b>ranking de coleccionistas</b> y tu nivel aparece al lado de tu apodo.</p><p>En la pantalla de medallas está tu <b>código</b> de 8 letras: guardalo. Sirve para pasar tus medallas a otro teléfono (en otro teléfono: Medallas → Traer medallas de otro teléfono, con tu apodo y ese código). Nadie puede usar tu apodo para juntar medallas sin ese código.</p>'],
+  ['¿Qué son las Visuales FAA?', 'visuales vj fiesta musica microfono pantalla efectos calidoscopio strobo', '<p>En <b>Más → Extras → Visuales FAA</b>: visuales que se arman solas con la gráfica del festival y siguen la música con el micrófono del teléfono. Cada 30 a 60 segundos cambian de efecto (calidoscopio, túnel, chaser, sellos, franjas, líquido, letras) y de paleta. No tienen controles: tocá la pantalla para ver los botones de volver y pantalla completa. El sonido se analiza en el teléfono y no se graba. Tienen destellos.</p>'],
   ['¿Funciona sin señal?', 'sin señal internet offline conexion datos actualizar', '<p>Sí: después de abrirla una vez con internet, queda guardada en el teléfono. El indicador de arriba dice si está <b>Al día</b> o <b>Sin conexión</b>; tocalo para buscar cambios. Cuando vuelve la señal, se actualiza sola.</p>'],
   ['¿Cómo la instalo en el teléfono?', 'instalar app pantalla de inicio acceso directo chrome firefox iphone samsung', '<p>En <b>Ajustes</b> están los pasos según tu navegador (Chrome, Samsung, Firefox, iPhone…). Queda como una app más.</p><p>' + go2('ajustes', 'Ver cómo instalarla') + '</p>'],
   ['¿Qué falta confirmar?', 'pendientes avisos confirmar falta', '<p>En <b>Más → Pendientes y avisos</b>, ordenado por día.</p>'],
