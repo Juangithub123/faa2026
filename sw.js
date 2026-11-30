@@ -2,7 +2,7 @@
    App: se guarda al instalar y se sirve desde el teléfono (funciona sin señal).
    data.json: siempre se pide a la red; si no hay señal, se usa la última copia guardada.
    Al publicar cambios en app.js, app.css o index.html, subí el número de VERSION. */
-var VERSION = 'faa26-v28';
+var VERSION = 'faa26-v29';
 /* El juego secreto se guarda aparte, para que funcione sin señal; se pide primero a la red para tomar cambios. */
 var GAME = 'faa26-juego', GAME_FILES = ['juego/', 'juego/juego.js', 'juego/ranking.js', 'juego/side.png', 'juego/back.png', 'juego/atlas.png', 'juego/n26.png', 'juego/arte.js', 'juego/carriles/', 'juego/carriles/carriles.js', 'juego/logros.js', 'juego/escenarios/sello-faa.webp',
   'juego/tera-tiles/', 'juego/tera-tiles/midi.js', 'juego/tera-tiles/sync.js', 'juego/tera-tiles/rank.js', 'juego/tera-tiles/songs/lista.json'];
@@ -43,7 +43,7 @@ self.addEventListener('fetch', function (e) {
     return;
   }
   if (url.origin !== location.origin) { return; }
-  if (url.pathname.indexOf('/mascaras/') > -1 || url.pathname.indexOf('/visuales/') > -1) {
+  if (url.pathname.indexOf('/mascaras/') > -1 || url.pathname.indexOf('/visuales/') > -1 || url.pathname.indexOf('/fotolog/') > -1) {
     /* como el juego: se pregunta a la red si hay versión nueva; sin señal, la última copia */
     e.respondWith(fetch(new Request(req.url, { cache: 'no-cache' })).then(function (res) {
       if (res.ok) { var copy = res.clone(); caches.open(MASK).then(function (c) { c.put(req.url.split('?')[0], copy); }); }

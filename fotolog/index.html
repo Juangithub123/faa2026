@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Fotolog FAA · FAA! 2026</title>
+<meta name="theme-color" content="#6A2408">
+<meta name="robots" content="noindex">
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{min-height:100%;background:#2a1207;color:#F6EFC4;font:16px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+body{padding:0 0 calc(env(safe-area-inset-bottom) + 90px)}
+.bar{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:10px;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px;background:#6A2408}
+.bar a{color:#F6EFC4;border:1px solid rgba(246,239,196,.4);border-radius:999px;padding:6px 12px;font:700 13.5px system-ui;text-decoration:none}
+.bar h1{flex:1;font:900 17px system-ui;text-align:center;color:#F4C95C}
+.bar button{color:#F6EFC4;background:#3a1606;border:1px solid #F4C95C;border-radius:999px;padding:6px 10px;font:800 12.5px system-ui}
+.tabs{display:flex;gap:6px;padding:10px 12px 4px}
+.tabs button{flex:1;border:2px solid rgba(246,239,196,.25);background:transparent;color:#F6EFC4;border-radius:999px;padding:8px;font:800 14px system-ui}
+.tabs button[aria-pressed="true"]{border-color:#F4C95C;background:rgba(244,201,92,.15);color:#F4C95C}
+main{padding:8px 12px}
+.msg{font-size:14px;opacity:.85;text-align:center;padding:16px 8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.grid button{position:relative;aspect-ratio:1;border:0;padding:0;background:#3a1606 center/cover;border-radius:6px;overflow:hidden}
+.grid button span{position:absolute;left:4px;bottom:4px;background:rgba(42,18,7,.8);border-radius:999px;padding:1px 7px;font:800 11px system-ui;color:#F6EFC4}
+.grid button.off{outline:3px solid #E0457B;opacity:.6}
+ol.rk{list-style:none;padding:0;display:grid;gap:5px}
+ol.rk li{display:flex;gap:10px;align-items:center;background:rgba(246,239,196,.07);border-radius:10px;padding:9px 12px}
+ol.rk b{width:24px;color:#F4C95C}ol.rk span{flex:1;font-weight:700}ol.rk em{font-style:normal;opacity:.9;font-variant-numeric:tabular-nums}ol.rk small{opacity:.7}
+ol.rk li.me{background:rgba(244,201,92,.2)}
+.fab{position:fixed;left:50%;bottom:calc(env(safe-area-inset-bottom) + 16px);transform:translateX(-50%);border:0;border-radius:999px;padding:15px 26px;font:900 17px system-ui;background:#F4C95C;color:#3a1606;box-shadow:0 8px 24px rgba(0,0,0,.4);z-index:6}
+.sheet{position:fixed;inset:0;z-index:10;background:rgba(20,8,3,.94);overflow:auto;padding:calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 20px)}
+.sheet[hidden]{display:none}
+.sheet .box{max-width:560px;margin:0 auto;display:grid;gap:12px}
+.sheet h2{font:900 20px system-ui;color:#F4C95C}
+.pic{position:relative;width:100%;border-radius:12px;overflow:hidden;background:#000}
+.pic img,.pic canvas{display:block;width:100%;height:auto}
+.pic canvas.ov{position:absolute;inset:0;width:100%;height:100%}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.go{border:0;border-radius:999px;padding:12px 20px;font:900 15px system-ui;background:#F4C95C;color:#3a1606}
+.go[disabled]{opacity:.5}
+.alt{border:1px solid rgba(246,239,196,.45);background:transparent;color:#F6EFC4;border-radius:999px;padding:10px 16px;font:700 14px system-ui}
+.warn{background:#E0457B;color:#fff}
+input[type=text]{border:2px solid #8FBABA;border-radius:999px;background:#3a1606;color:#F6EFC4;padding:9px 13px;font:700 15px system-ui;flex:1;min-width:0}
+label.ok{display:flex;gap:9px;align-items:flex-start;font-size:13.5px;background:rgba(246,239,196,.07);border-radius:10px;padding:9px 10px}
+label.ok input{margin-top:3px;width:18px;height:18px;flex:none}
+.prog{height:8px;border-radius:9px;background:rgba(246,239,196,.15);overflow:hidden}.prog u{display:block;height:100%;width:0;background:#F4C95C;transition:width .2s}
+.dbg{background:rgba(116,198,232,.1);border:1px solid rgba(116,198,232,.5);border-radius:12px;padding:10px;font:600 12.5px/1.45 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;word-break:break-word}
+.dbg b{color:#74C6E8}
+.legend{display:flex;gap:6px;flex-wrap:wrap}.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-right:3px}
+.small{font-size:12.5px;opacity:.8}
+body:has(.sheet:not([hidden])) .fab{display:none}
+</style>
+</head>
+<body>
+<div class="bar"><a href="../">← Guía</a><h1>Fotolog FAA</h1><button type="button" id="dbgBtn" hidden>Debug</button></div>
+<div class="tabs"><button type="button" data-t="fotos" aria-pressed="true">Fotos</button><button type="button" data-t="ranking" aria-pressed="false">Ranking</button></div>
+<main id="main"><p class="msg">Cargando…</p></main>
+<button class="fab" type="button" id="fab">＋ Subir foto</button>
+<input type="file" id="file" accept="image/*" hidden>
+<div class="sheet" id="up" hidden><div class="box" id="upBox"></div></div>
+<div class="sheet" id="view" hidden><div class="box" id="viewBox"></div></div>
+<script src="fotolog.js?v=1130a"></script>
+</body>
+</html>
