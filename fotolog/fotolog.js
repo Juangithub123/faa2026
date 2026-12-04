@@ -489,16 +489,24 @@ function canvasOf(img, max) {
   var W = img.width, H = img.height, k = Math.min(1, max / Math.max(W, H)), c = document.createElement('canvas');
   c.width = Math.round(W * k); c.height = Math.round(H * k); c.getContext('2d', { willReadFrequently: true }).drawImage(img, 0, 0, c.width, c.height); return c;
 }
-function jpeg(c) {
-  /* va bajando la calidad hasta quedar en ~200 KB (al recomprimir se pierden los datos ocultos, como la ubicación) */
-  var qs = [0.74, 0.66, 0.58, 0.5, 0.42];
-  function go(i) {
-    return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', qs[i]); }).then(function (b) {
-      if (b.size > 210000 && i < qs.length - 1) { return go(i + 1); }
-      return new Promise(function (ok) { var r = new FileReader(); r.onload = function () { ok({ b64: String(r.result).split(',')[1], kb: Math.round(b.size / 1024), q: qs[i] }); }; r.readAsDataURL(b); });
-    });
+/* la foto que se guarda: grande y con buena calidad, para poder usarla después (hasta 2560 px y 1 MB).
+   Va bajando la calidad hasta entrar en el tamaño; si ni así entra, la achica un poco y prueba de nuevo.
+   Al recomprimir se pierden los datos ocultos, como la ubicación. */
+var FOTO_LADO = 2560, FOTO_MAX = 1000000;
+function jpegFit(img, lado, max) {
+  var qs = [0.92, 0.88, 0.84, 0.8, 0.75, 0.7, 0.64];
+  function prueba(side) {
+    var c = canvasOf(img, side);
+    function go(i) {
+      return new Promise(function (ok) { c.toBlob(ok, 'image/jpeg', qs[i]); }).then(function (b) {
+        if (b.size > max && i < qs.length - 1) { return go(i + 1); }
+        if (b.size > max && side > 900) { return prueba(Math.round(side * 0.8)); }
+        return new Promise(function (ok) { var r = new FileReader(); r.onload = function () { ok({ b64: String(r.result).split(',')[1], kb: Math.round(b.size / 1024), q: qs[i], W: c.width, H: c.height }); }; r.readAsDataURL(b); });
+      });
+    }
+    return go(0);
   }
-  return go(0);
+  return prueba(lado);
 }
 
 /* ---------- Interfaz: galería y ranking ---------- */
@@ -595,7 +603,7 @@ function dbgText(det, extra) {
     det.palV ? '<b>Manchas</b> ' + (det.nBlobs || 0) + ' de colores de la identidad · ' + (det.nDesc || 0) + ' descartadas (con textura o sobre una persona) · grupos con recuadro blanco · tocá la foto para ver u ocultar' : '',
     '<b>Otras paletas</b> ' + (det.palAll || []).slice(1, 4).map(function (r) { return r.n + ' ' + r.s; }).join(' · ')];
   if (s.parecidoTodos != null) { lines.push('<b>Parecido</b> máx. con todas ' + s.parecidoTodos + ' · con las propias ' + s.parecidoPropias + (s.repetidaDe ? ' · repetida de ' + s.repetidaDe : '')); }
-  if (det.kb) { lines.push('<b>Archivo</b> ' + det.W + '×' + det.H + ' · ' + det.kb + ' KB · calidad ' + det.q + ' · huella ' + (det.hash || '')); }
+  if (det.kb) { lines.push('<b>Archivo</b> ' + (det.fW || det.W) + '×' + (det.fH || det.H) + ' · ' + det.kb + ' KB · calidad ' + det.q + ' · huella ' + (det.hash || '')); }
   var legend = '<div class="legend">' + (det.palCols || (det.blobs || []).reduce(function (a, b) { if (a.indexOf(b[0]) < 0) { a.push(b[0]); } return a; }, [])).map(function (c) { return '<span><i style="background:' + COLS[c].h + '"></i>' + COLS[c].h + '</span>'; }).join('') + '</div>';
   return '<div class="dbg">' + lines.filter(Boolean).join('\n') + '</div>' + legend;
 }
@@ -663,7 +671,7 @@ function prepare(file) {
     return Promise.all([
       faceModels().then(function (m) { return faces(work, work.width, work.height, m, function (p) { prog(0.05 + p * 0.8); }); })
         .catch(function () { det.facesErr = 1; return []; }), /* sin el detector (p. ej. sin señal la primera vez) la foto se sube igual */
-      rasgos(up), jpeg(up)
+      rasgos(up), jpegFit(img, FOTO_LADO, FOTO_MAX)
     ]).then(function (r) {
       var k = up.width / work.width;
       det.faces = r[0].map(function (h) { return [Math.round(h.box[0] * k) / up.width, Math.round(h.box[1] * k) / up.height, Math.round(h.box[2] * k) / up.width, Math.round(h.box[3] * k) / up.height, Math.round(h.sc * 100) / 100]; });
@@ -672,8 +680,8 @@ function prepare(file) {
       det.pal = pal.best; det.palAll = pal.all; det.palPts = pal.pts; det.groups = pal.groups; det.mask = pal.mask; det.palCols = pal.cols;
       det.nBlobs = pal.nBlobs; det.nDesc = pal.nDescartadas; det.palV = 2;
       det.partes = { base: 5, caras: Math.min(24, det.faces.length * 3), paleta: det.palPts };
-      det.kb = r[2].kb; det.q = r[2].q; prog(1);
-      cur = { det: det, emb: r[1], img: r[2].b64 };
+      det.kb = r[2].kb; det.q = r[2].q; det.fW = r[2].W; det.fH = r[2].H; prog(1);
+      cur = { det: det, emb: r[1], img: r[2].b64, src: img };
       ready();
     });
   }).catch(function (e) {
@@ -698,6 +706,9 @@ function ready() {
 function send() {
   if ($('uNick') && $('uNick').value.trim()) { lsSet('faa26-nick', $('uNick').value.trim().slice(0, 12)); }
   var btn = $('uGo'), msg = $('uMsg'); btn.disabled = true; msg.textContent = 'Subiendo…';
+  enviar(btn, msg);
+}
+function enviar(btn, msg) {
   var tok = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
   post({ op: 'subir', apodo: nick(), clave: clave(), img: cur.img, hash: cur.det.hash, emb: cur.emb, token: tok,
     cli: { caras: cur.det.faces.length, paleta: cur.det.palPts }, det: cur.det }).then(function (j) {
@@ -705,6 +716,11 @@ function send() {
       '<button class="go" type="button" id="uX">Ver el fotolog</button>');
     $('uX').addEventListener('click', function () { $('up').hidden = true; }); load();
   }).catch(function (e) {
+    /* si el servidor rechaza el tamaño (todavía con el límite viejo), se manda una versión más chica, una sola vez */
+    if (e.message === 'tamaño' && cur && cur.src && !cur.chica) {
+      cur.chica = 1; msg.textContent = 'Subiendo una versión más chica…';
+      return jpegFit(cur.src, 1600, 440000).then(function (j2) { cur.img = j2.b64; cur.det.kb = j2.kb; cur.det.q = j2.q; cur.det.fW = j2.W; cur.det.fH = j2.H; enviar(btn, msg); });
+    }
     btn.disabled = false;
     msg.textContent = { 'apodo-ocupado': 'Ese apodo ya lo usa otro teléfono. Elegí otro apodo.', limite: 'Llegaste a las 10 fotos de hoy. ¡Mañana más!', lleno: 'El fotolog llegó a su tope de fotos.', 'tamaño': 'La foto es demasiado grande.' }[e.message] || 'No se pudo subir. Revisá la conexión y probá de nuevo.';
   });

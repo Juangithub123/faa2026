@@ -1,13 +1,14 @@
 // FAA! 2026 · Fotolog
 // Proyecto aparte: va pegado en el Apps Script de una planilla de la cuenta donde se guardan las fotos.
-// Las fotos llegan ya comprimidas desde el teléfono (JPEG de ~150 KB) y se guardan en la carpeta "FAA Fotolog" de este Drive.
+// Las fotos llegan ya comprimidas desde el teléfono (JPEG de hasta 2560 px y 1 MB, para poder usarlas después) y se
+// guardan en la carpeta "FAA Fotolog" de este Drive.
 // Configuración (Configuración del proyecto → Propiedades de la secuencia de comandos):
 //   ADMIN = código para anular fotos desde la app (elegilo vos, no lo compartas)
 // Importante: no usar parámetros de una sola letra (Google rechaza algunos cuando no hay cuenta iniciada).
 
 var CONF = {
   carpeta: 'FAA Fotolog',
-  maxKB: 450,        // tamaño máximo aceptado por foto
+  maxKB: 1050,       // tamaño máximo aceptado por foto (el teléfono manda hasta 1 MB)
   porDia: 10,        // fotos por teléfono por día
   likesPorDia: 300,  // likes por teléfono por día
   total: 5000,       // tope total de fotos (para no llenar el Drive)
