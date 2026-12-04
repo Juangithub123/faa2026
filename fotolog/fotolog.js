@@ -229,11 +229,11 @@ function faces(src, W, H, m, onProg) {
 }
 
 /* ---------- Paletas de la identidad: manchas de color (blobs) ---------- */
+/* colores sacados de los archivos de la identidad (fondos, letras y sellos) */
 var PALS = [
-  ['Sello', ['#6A2408', '#C0652A', '#8FBABA', '#F6EFC4']], ['Cine', ['#3A0550', '#A90EE0', '#FF0055', '#B0141E']],
-  ['Diseño', ['#2F5A12', '#C8561A', '#E3C27A', '#F6FFAA']], ['Líquido', ['#8A2512', '#E8A817', '#FFF6DC', '#A3C8C6']],
-  ['Campanilla', ['#52561E', '#9EA85C', '#D8DE96', '#F2F0CD']], ['Arrayán', ['#47200D', '#E2965A', '#F4C978', '#F6EFC4']],
-  ['Chilco', ['#401C56', '#96347A', '#E05C8C', '#E280B0']], ['FAA!', ['#6A2408', '#FF0055', '#8FBABA', '#F6EFC4']]
+  ['Sello', ['#7A3011', '#B55D27', '#96BFBC', '#F9FDB2']], ['Cine', ['#A608E0', '#F20752', '#BA1225', '#D2069E']],
+  ['Diseño', ['#375D16', '#C86624', '#D1B973', '#EFF09E']], ['Líquido', ['#933E1D', '#D89422', '#A8C7C4', '#EBEBD9']],
+  ['FAA!', ['#FF0357', '#B55D26', '#96BFBC', '#F9FDB2']]
 ];
 function rgbOf(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
 function lab(r, g, b) {
@@ -253,10 +253,14 @@ function paletas(src) {
   var d = x.getImageData(0, 0, w, h).data, n = w * h, lbl = new Int16Array(n).fill(-1), i, k;
   for (i = 0; i < n; i++) {
     var L = lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]), best = -1, bd = DE;
+    if (L[0] < 8) { continue; } /* el negro casi puro no es color de paleta */
     for (k = 0; k < COLS.length; k++) { var q = COLS[k].lab, dd = Math.hypot(L[0] - q[0], L[1] - q[1], L[2] - q[2]); if (dd < bd) { bd = dd; best = k; } }
     lbl[i] = best;
   }
   /* manchas: zonas conectadas del mismo color de la paleta */
+  /* superficie de cada color: todos los píxeles que coinciden (los degradés se parten en manchas chicas) */
+  var cov = COLS.map(function () { return 0; }); for (i = 0; i < n; i++) { if (lbl[i] >= 0) { cov[lbl[i]] += 1 / n; } }
+  /* manchas: zonas conectadas del mismo color, para el debug */
   var seen = new Uint8Array(n), blobs = [], st = [];
   for (i = 0; i < n; i++) {
     if (seen[i] || lbl[i] < 0) { continue; }
@@ -271,7 +275,6 @@ function paletas(src) {
     }
     if (area / n >= 0.004) { blobs.push({ c: col, a: area / n, b: [x0 / w, y0 / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h] }); }
   }
-  var cov = COLS.map(function () { return 0; }); blobs.forEach(function (b) { cov[b.c] += b.a; });
   /* cada paleta: cuántos de sus colores aparecen en manchas y cuánta superficie cubren (los colores con más saturación pesan más) */
   var res = PALS.map(function (p) {
     var present = 0, sum = 0;
