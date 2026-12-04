@@ -1,6 +1,7 @@
 /* Fotolog FAA: cada persona sube fotos (comprimidas en el teléfono) a un Drive del FAA y suma puntos.
    Lo que se analiza en el teléfono: caras (el mismo método del modo foto de la Cámara FAA: detector en mosaicos +
-   confirmación con el modelo pesado), paletas de la identidad (manchas de color por zonas) y los rasgos de la foto.
+   confirmación con el modelo pesado), paletas de la identidad (manchas de color vecinas, fuera de las personas)
+   y los rasgos de la foto.
    El servidor compara la huella y los rasgos con todas las fotos (repetidas y variedad) y calcula los puntos.
    Nada resta: una foto repetida se publica igual pero no suma. Con el apodo Juancho aparece el botón Debug. */
 (function () {
@@ -228,62 +229,236 @@ function faces(src, W, H, m, onProg) {
   });
 }
 
-/* ---------- Paletas de la identidad: manchas de color (blobs) ---------- */
-/* colores sacados de los archivos de la identidad (fondos, letras y sellos) */
+/* ---------- Paletas de la identidad: manchas de color (blob tracker para una foto fija) ---------- */
+/* 1) la foto se achica a 160 px y se suaviza; además se arma una versión normalizada (niveles automáticos y balance de
+   blancos a medias) para fotos oscuras o con luces de color: un píxel vale si se parece a un color de la identidad en
+   cualquiera de las dos; 2) cada píxel se compara con los colores de las paletas en Lab, con menos peso al brillo;
+   3) por color se rellenan los agujeritos y se separan las manchas conectadas; 4) no cuentan las manchas con mucha
+   textura (piel, follaje) ni las que caen sobre una persona (zona armada con las caras detectadas); 5) las manchas que
+   se tocan arman grupos por paleta: más colores distintos, más superficie y más mezcla, más nota; un color solo vale
+   poco y solo si es vivo y grande (un banner). La idea es que sobre y no que falte: lo tramposo se anula a mano. */
 var PALS = [
   ['Sello', ['#7A3011', '#B55D27', '#96BFBC', '#F9FDB2']], ['Cine', ['#A608E0', '#F20752', '#BA1225', '#D2069E']],
   ['Diseño', ['#375D16', '#C86624', '#D1B973', '#EFF09E']], ['Líquido', ['#933E1D', '#D89422', '#A8C7C4', '#EBEBD9']],
-  ['FAA!', ['#FF0357', '#B55D26', '#96BFBC', '#F9FDB2']]
+  ['FAA!', ['#FF0357', '#B55D26', '#96BFBC', '#F9FDB2']],
+  ['Banner', ['#5E3087', '#45205F', '#F2E9C4', '#D9CDE6']]
 ];
 function rgbOf(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+var LIN = new Float32Array(256);
+(function () { for (var i = 0; i < 256; i++) { var c = i / 255; LIN[i] = c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92; } })();
+function labF(t) { return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116; }
 function lab(r, g, b) {
-  var f = function (c) { c /= 255; return c > 0.04045 ? Math.pow((c + 0.055) / 1.055, 2.4) : c / 12.92; };
-  r = f(r); g = f(g); b = f(b);
-  var x = (r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047, y = r * 0.2126 + g * 0.7152 + b * 0.0722, z = (r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883;
-  var F = function (t) { return t > 0.008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116; };
-  x = F(x); y = F(y); z = F(z);
+  r = LIN[r]; g = LIN[g]; b = LIN[b];
+  var x = labF((r * 0.4124 + g * 0.3576 + b * 0.1805) / 0.95047), y = labF(r * 0.2126 + g * 0.7152 + b * 0.0722), z = labF((r * 0.0193 + g * 0.1192 + b * 0.9505) / 1.08883);
   return [116 * y - 16, 500 * (x - y), 200 * (y - z)];
 }
+/* colores únicos de todas las paletas (los que se repiten entre paletas son uno solo) */
 var COLS = [], CIDX = {};
-PALS.forEach(function (p) { p[1].forEach(function (h) { if (CIDX[h] === undefined) { var c = rgbOf(h), L = lab(c[0], c[1], c[2]); CIDX[h] = COLS.length; COLS.push({ h: h, lab: L, sat: Math.min(1, Math.hypot(L[1], L[2]) / 60) }); } }); });
-var DE = 17; /* cuánto puede apartarse un color de la foto de un color de la paleta (luces de escenario, cámaras) */
-function paletas(src) {
-  var w = 128, h = Math.max(8, Math.round(128 * src.height / src.width)), c = document.createElement('canvas'); c.width = w; c.height = h;
-  var x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0, w, h);
-  var d = x.getImageData(0, 0, w, h).data, n = w * h, lbl = new Int16Array(n).fill(-1), i, k;
+PALS.forEach(function (p) {
+  p[1].forEach(function (h) {
+    if (CIDX[h] !== undefined) { return; }
+    var c = rgbOf(h), L = lab(c[0], c[1], c[2]), ch = Math.hypot(L[1], L[2]);
+    CIDX[h] = COLS.length;
+    COLS.push({ h: h, lab: L, ch: ch, sat: Math.min(1, ch / 60), tol: ch > 30 ? 26 : 15 });
+  });
+});
+/* para separar manchas, los colores casi iguales (el marrón de Sello y el de FAA!, los celestes grisáceos) son uno solo */
+var SEG = [];
+COLS.forEach(function (c, k) {
+  var s = k; for (var j = 0; j < k; j++) { var o = COLS[j]; if (Math.hypot(c.lab[0] - o.lab[0], c.lab[1] - o.lab[1], c.lab[2] - o.lab[2]) < 7) { s = SEG[j]; break; } }
+  SEG.push(s);
+});
+/* colores de cada paleta, en Lab */
+var PLAB = PALS.map(function (p) { return p[1].map(function (h) { return COLS[CIDX[h]]; }); });
+function dLab(l, a, b, c) { return Math.hypot((l - c.lab[0]) * 0.5, a - c.lab[1], b - c.lab[2]); }
+function okChroma(ch, c) { return c.ch > 30 || Math.abs(ch - c.ch) <= 14; }
+
+var PW = 160; /* ancho de trabajo: 160 px alcanza para manchas de ~1 % de la foto y es rápido en el teléfono */
+/* zona de una persona a partir de su cara [x, y, ancho, alto] (0 a 1): pelo, cuello y torso */
+function zonaPersona(f) { return [f[0] - 0.8 * f[2], f[1] - 0.7 * f[3], f[0] + 1.8 * f[2], f[1] + 4 * f[3]]; }
+function paletasCore(d, w, h, caras) {
+  var zonas = (caras || []).map(zonaPersona);
+  var n = w * h, i, k, x, y;
+  /* Lab de cada píxel */
+  var L0 = new Float32Array(n), A0 = new Float32Array(n), B0 = new Float32Array(n);
+  for (i = 0; i < n; i++) { var q = lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); L0[i] = q[0]; A0[i] = q[1]; B0[i] = q[2]; }
+  /* versión normalizada: niveles automáticos (2 % y 98 % del brillo) y balance de blancos a medias (gris medio),
+     para fotos oscuras o con una luz de color fuerte. Un píxel vale si se parece a un color de la identidad en la foto
+     tal cual O en la normalizada. */
+  var hist = new Uint32Array(256), sr = 0, sg = 0, sbb = 0;
+  for (i = 0; i < n; i++) { var r0 = d[i * 4], g0 = d[i * 4 + 1], b0 = d[i * 4 + 2]; hist[(r0 * 77 + g0 * 150 + b0 * 29) >> 8]++; sr += r0; sg += g0; sbb += b0; }
+  var lo = 0, hi = 255, acc = 0;
+  for (k = 0; k < 256; k++) { acc += hist[k]; if (acc >= n * 0.02) { lo = k; break; } }
+  acc = 0; for (k = 255; k >= 0; k--) { acc += hist[k]; if (acc >= n * 0.02) { hi = k; break; } }
+  if (hi - lo < 40) { hi = Math.min(255, lo + 40); }
+  var gm = (sr + sg + sbb) / 3 / n, kr = Math.sqrt(gm / Math.max(1, sr / n)), kg = Math.sqrt(gm / Math.max(1, sg / n)), kb = Math.sqrt(gm / Math.max(1, sbb / n));
+  var LN = new Float32Array(n), AN = new Float32Array(n), BN = new Float32Array(n);
+  var cl = function (v) { return v < 0 ? 0 : v > 255 ? 255 : Math.round(v); };
   for (i = 0; i < n; i++) {
-    var L = lab(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]), best = -1, bd = DE;
-    if (L[0] < 8) { continue; } /* el negro casi puro no es color de paleta */
-    for (k = 0; k < COLS.length; k++) { var q = COLS[k].lab, dd = Math.hypot(L[0] - q[0], L[1] - q[1], L[2] - q[2]); if (dd < bd) { bd = dd; best = k; } }
-    lbl[i] = best;
+    var q2 = lab(cl((d[i * 4] * kr - lo) * 255 / (hi - lo)), cl((d[i * 4 + 1] * kg - lo) * 255 / (hi - lo)), cl((d[i * 4 + 2] * kb - lo) * 255 / (hi - lo)));
+    LN[i] = q2[0]; AN[i] = q2[1]; BN[i] = q2[2];
   }
-  /* manchas: zonas conectadas del mismo color de la paleta */
-  /* superficie de cada color: todos los píxeles que coinciden (los degradés se parten en manchas chicas) */
-  var cov = COLS.map(function () { return 0; }); for (i = 0; i < n; i++) { if (lbl[i] >= 0) { cov[lbl[i]] += 1 / n; } }
-  /* manchas: zonas conectadas del mismo color, para el debug */
-  var seen = new Uint8Array(n), blobs = [], st = [];
-  for (i = 0; i < n; i++) {
-    if (seen[i] || lbl[i] < 0) { continue; }
-    var col = lbl[i], area = 0, x0 = w, y0 = h, x1 = 0, y1 = 0; st.length = 0; st.push(i); seen[i] = 1;
-    while (st.length) {
-      var p = st.pop(), px = p % w, py = (p - px) / w; area++;
-      if (px < x0) { x0 = px; } if (px > x1) { x1 = px; } if (py < y0) { y0 = py; } if (py > y1) { y1 = py; }
-      [p - 1, p + 1, p - w, p + w].forEach(function (q, j) {
-        if (j === 0 && px === 0) { return; } if (j === 1 && px === w - 1) { return; } if (q < 0 || q >= n || seen[q] || lbl[q] !== col) { return; }
-        seen[q] = 1; st.push(q);
-      });
+  /* suavizado 3×3 (las dos versiones) */
+  function suave(L, A, B) {
+    var Lo = new Float32Array(n), Ao = new Float32Array(n), Bo = new Float32Array(n);
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        var sl = 0, sa = 0, sb = 0, cnt = 0;
+        for (var dy = -1; dy <= 1; dy++) {
+          var yy = y + dy; if (yy < 0 || yy >= h) { continue; }
+          for (var dx = -1; dx <= 1; dx++) { var xx = x + dx; if (xx < 0 || xx >= w) { continue; } var j = yy * w + xx; sl += L[j]; sa += A[j]; sb += B[j]; cnt++; }
+        }
+        i = y * w + x; Lo[i] = sl / cnt; Ao[i] = sa / cnt; Bo[i] = sb / cnt;
+      }
     }
-    if (area / n >= 0.004) { blobs.push({ c: col, a: area / n, b: [x0 / w, y0 / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h] }); }
+    return [Lo, Ao, Bo];
   }
-  /* cada paleta: cuántos de sus colores aparecen en manchas y cuánta superficie cubren (los colores con más saturación pesan más) */
-  var res = PALS.map(function (p) {
-    var present = 0, sum = 0;
-    p[1].forEach(function (hx) { var j = CIDX[hx], cv = cov[j]; if (cv >= 0.015) { present++; sum += (0.35 + 0.65 * COLS[j].sat) * Math.min(cv, 0.25); } });
-    var s = present >= 2 ? Math.min(1, present / 4 * (sum / 0.3)) : 0;
-    return { n: p[0], present: present, cov: Math.round(p[1].reduce(function (a, hx) { return a + cov[CIDX[hx]]; }, 0) * 100) / 100, s: Math.round(s * 100) / 100 };
-  }).sort(function (a, b) { return b.s - a.s; });
-  blobs.sort(function (a, b) { return b.a - a.a; });
-  return { best: res[0], all: res, blobs: blobs.slice(0, 40).map(function (b) { return [b.c, Math.round(b.b[0] * 1000) / 1000, Math.round(b.b[1] * 1000) / 1000, Math.round(b.b[2] * 1000) / 1000, Math.round(b.b[3] * 1000) / 1000, Math.round(b.a * 1000) / 1000]; }), pts: Math.round(20 * res[0].s) };
+  var S1 = suave(L0, A0, B0), L1 = S1[0], A1 = S1[1], B1 = S1[2], S2 = suave(LN, AN, BN), L2 = S2[0], A2 = S2[1], B2 = S2[2];
+  var dy, dx;
+  /* cada píxel → el color de la identidad más parecido (si se parece lo suficiente) */
+  var lbl = new Int8Array(n).fill(-1), dist = new Float32Array(n), usaN = new Uint8Array(n);
+  for (i = 0; i < n; i++) {
+    var best = -1, bd = 1e9;
+    for (var ver = 0; ver < 2; ver++) {
+      var l = ver ? L2[i] : L1[i], a = ver ? A2[i] : A1[i], b = ver ? B2[i] : B1[i], ch = Math.hypot(a, b);
+      if (l < 8 || l > 99) { continue; } /* negro o quemado: no hay color */
+      for (k = 0; k < COLS.length; k++) {
+        var c = COLS[k]; if (!okChroma(ch, c)) { continue; }
+        var dd = Math.hypot((l - c.lab[0]) * 0.5, a - c.lab[1], b - c.lab[2]);
+        if (dd < c.tol && dd < bd) { bd = dd; best = k; usaN[i] = ver; }
+      }
+    }
+    lbl[i] = best < 0 ? -1 : SEG[best]; dist[i] = bd;
+  }
+  /* cierre por color: se rellenan los huecos de 1 píxel rodeados del mismo color (ruido, texturas) */
+  var lbl2 = lbl.slice();
+  for (y = 1; y < h - 1; y++) {
+    for (x = 1; x < w - 1; x++) {
+      i = y * w + x; if (lbl[i] >= 0) { continue; }
+      var cnts = {}, mx = 0, arg = -1;
+      for (dy = -1; dy <= 1; dy++) { for (dx = -1; dx <= 1; dx++) { var v = lbl[i + dy * w + dx]; if (v >= 0) { cnts[v] = (cnts[v] || 0) + 1; if (cnts[v] > mx) { mx = cnts[v]; arg = v; } } } }
+      if (mx >= 6) { lbl2[i] = arg; }
+    }
+  }
+  lbl = lbl2;
+  /* manchas: componentes conectados (8 vecinos) del mismo color */
+  var comp = new Int32Array(n).fill(-1), blobs = [], st = new Int32Array(n), minA = Math.max(8, Math.round(n * 0.001));
+  for (i = 0; i < n; i++) {
+    if (comp[i] >= 0 || lbl[i] < 0) { continue; }
+    var col = lbl[i], id = blobs.length, sp = 0, area = 0, x0 = w, y0 = h, x1 = 0, y1 = 0, sd = 0, ml = 0, ma = 0, mb = 0, sl1 = 0, sl2 = 0, sc2 = 0, sa1 = 0, sb1 = 0, cx = 0, cy = 0;
+    st[sp++] = i; comp[i] = id;
+    while (sp) {
+      var p = st[--sp], px = p % w, py = (p - px) / w; area++; sd += dist[p]; if (usaN[p]) { ml += L2[p]; ma += A2[p]; mb += B2[p]; } else { ml += L1[p]; ma += A1[p]; mb += B1[p]; } sl2 += L0[p] * L0[p]; sl1 += L0[p]; sc2 += A0[p] * A0[p] + B0[p] * B0[p]; sa1 += A0[p]; sb1 += B0[p]; cx += px; cy += py;
+      if (px < x0) { x0 = px; } if (px > x1) { x1 = px; } if (py < y0) { y0 = py; } if (py > y1) { y1 = py; }
+      for (dy = -1; dy <= 1; dy++) {
+        var ny = py + dy; if (ny < 0 || ny >= h) { continue; }
+        for (dx = -1; dx <= 1; dx++) {
+          var nx = px + dx; if (nx < 0 || nx >= w) { continue; }
+          var qq = ny * w + nx; if (comp[qq] < 0 && lbl[qq] === col) { comp[qq] = id; st[sp++] = qq; }
+        }
+      }
+    }
+    ml /= area; ma /= area; mb /= area;
+    /* de qué paletas puede ser esta mancha, y con cuál de sus colores (por el color medio de la mancha) */
+    var pm = PLAB.map(function (cs) {
+      var bi = -1, bdd = 1e9, chm = Math.hypot(ma, mb);
+      cs.forEach(function (c, ci) { var dd = dLab(ml, ma, mb, c); if (okChroma(chm, c) && dd < c.tol * 1.25 && dd < bdd) { bdd = dd; bi = ci; } });
+      return bi;
+    });
+    var stdL = Math.sqrt(Math.max(0, sl2 / area - (sl1 / area) * (sl1 / area))), stdC = Math.sqrt(Math.max(0, sc2 / area - (sa1 / area) * (sa1 / area) - (sb1 / area) * (sb1 / area)));
+    /* una mancha de la identidad (impresa o proyectada) es pareja; piel, ropa con sombras y follaje tienen textura */
+    var plano = stdL <= 13 && stdC <= 16;
+    /* lo que cae sobre una persona (piel, pelo, ropa) no cuenta: se usa la cara que ya encontró el detector de caras */
+    var gx = (cx / area + 0.5) / w, gy = (cy / area + 0.5) / h;
+    var persona = zonas.some(function (z) { return gx >= z[0] && gx <= z[2] && gy >= z[1] && gy <= z[3]; });
+    if (!plano || persona) { pm = pm.map(function () { return -1; }); }
+    blobs.push({ c: col, a: area, b: [x0, y0, x1, y1], ok: area >= minA, pm: pm, lab: [ml, ma, mb], plano: plano, persona: persona });
+  }
+  /* vecinos: dos manchas se tocan si hay píxeles suyos a 2 px o menos; se cuenta el largo del borde compartido */
+  var touch = {};
+  for (y = 0; y < h; y++) {
+    for (x = 0; x < w; x++) {
+      i = y * w + x; var ci = comp[i]; if (ci < 0 || !blobs[ci].ok) { continue; }
+      for (var o = 0; o < 4; o++) {
+        var ox = [3, 0, 3, -3][o], oy = [0, 3, 3, 3][o], X = x + ox, Y = y + oy;
+        if (X < 0 || X >= w || Y >= h) { continue; }
+        var cj = comp[Y * w + X]; if (cj < 0 || cj === ci || !blobs[cj].ok || blobs[cj].c === blobs[ci].c) { continue; }
+        var key = ci < cj ? ci + ',' + cj : cj + ',' + ci; touch[key] = (touch[key] || 0) + 1;
+      }
+    }
+  }
+  var adj = blobs.map(function () { return []; });
+  Object.keys(touch).forEach(function (key) {
+    var s = key.split(','), a = +s[0], b = +s[1], len = touch[key];
+    if (len < 2) { return; } /* un roce de un píxel no es un borde */
+    adj[a].push([b, len]); adj[b].push([a, len]);
+  });
+  /* grupos por paleta: manchas vecinas cuyos colores son todos de esa paleta */
+  var groups = [], res = PALS.map(function (p, j) {
+    var seen = {}, best = 0, gs = [];
+    blobs.forEach(function (bl, s) {
+      if (!bl.ok || bl.pm[j] < 0 || seen[s]) { return; }
+      var stack = [s], mem = [], cols = {}, area = 0, edge = 0, x0 = w, y0 = h, x1 = 0, y1 = 0; seen[s] = 1;
+      while (stack.length) {
+        var t = stack.pop(), B = blobs[t]; mem.push(t); cols[B.pm[j]] = (cols[B.pm[j]] || 0) + B.a; area += B.a;
+        x0 = Math.min(x0, B.b[0]); y0 = Math.min(y0, B.b[1]); x1 = Math.max(x1, B.b[2]); y1 = Math.max(y1, B.b[3]);
+        adj[t].forEach(function (e) { var u = e[0]; if (blobs[u].ok && blobs[u].pm[j] >= 0) { edge += e[1]; if (!seen[u]) { seen[u] = 1; stack.push(u); } } });
+      }
+      edge /= 2;
+      /* un color cuenta si cubre al menos el 5 % del grupo (si no, es un borde o un reflejo) */
+      var dist = Object.keys(cols).filter(function (c) { return cols[c] >= 0.05 * area; }).map(Number);
+      var fa = area / n, mez = Math.min(1, edge / Math.sqrt(area) / 3);
+      /* un solo color vale poco y solo si es vivo y grande (una tela o un banner de un color); con más colores, más */
+      if (dist.length === 1 && !(PLAB[j][dist[0]].ch > 30 && fa >= 0.02)) { return; }
+      if (!dist.some(function (c) { return PLAB[j][c].ch > 15; })) { return; }
+      var base = [0, 0.3, 0.6, 0.85, 1][Math.min(4, dist.length)];
+      var s = Math.min(1, base * (0.7 + 0.3 * mez) * Math.min(1, fa / 0.05 + 0.2));
+      gs.push({ p: j, cols: dist, a: fa, mez: Math.round(mez * 100) / 100, s: Math.round(s * 100) / 100, b: [x0 / w, y0 / h, (x1 - x0 + 1) / w, (y1 - y0 + 1) / h], mem: mem });
+    });
+    gs.sort(function (a, b) { return b.s - a.s; });
+    /* nota de la paleta: el mejor grupo + un poco por los demás (varias manchas de identidad en la foto) */
+    var sc = gs.length ? Math.min(1, gs[0].s + 0.2 * gs.slice(1).reduce(function (t, g) { return t + g.s; }, 0)) : 0;
+    groups = groups.concat(gs);
+    var cov = 0; blobs.forEach(function (bl) { if (bl.ok && bl.pm[j] >= 0) { cov += bl.a; } });
+    return { n: p[0], present: gs.length ? gs[0].cols.length : 0, grupos: gs.length, cov: Math.round(cov / n * 100) / 100, s: Math.round(sc * 100) / 100 };
+  });
+  var order = res.map(function (r, j) { return j; }).sort(function (a, b) { return res[b].s - res[a].s; });
+  return { res: res, order: order, blobs: blobs, groups: groups, comp: comp, lbl: lbl, w: w, h: h };
+}
+
+function paletas(src, caras) {
+  var w = PW, h = Math.max(8, Math.round(PW * src.height / src.width)), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  /* achicar de a mitades: un solo salto de 1080 a 160 px saltea píxeles y deja ruido que parece textura */
+  var cur = src;
+  while (cur.width > w * 2) {
+    var half = document.createElement('canvas'); half.width = Math.round(cur.width / 2); half.height = Math.round(cur.height / 2);
+    var hx = half.getContext('2d'); hx.imageSmoothingEnabled = true; hx.imageSmoothingQuality = 'high'; hx.drawImage(cur, 0, 0, half.width, half.height); cur = half;
+  }
+  var x = cv.getContext('2d', { willReadFrequently: true }); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(cur, 0, 0, w, h);
+  var R = paletasCore(x.getImageData(0, 0, w, h).data, w, h, caras), n = w * h, i;
+  /* máscara chica para el overlay del Debug: manchas de un grupo en su color, sueltas tenues, el resto transparente */
+  var inG = {}; R.groups.forEach(function (g) { g.mem.forEach(function (m) { inG[m] = 1; }); });
+  var mk = x.createImageData(w, h);
+  for (i = 0; i < n; i++) {
+    var b = R.comp[i]; if (b < 0 || !R.blobs[b].ok) { continue; }
+    var rgb = rgbOf(COLS[R.blobs[b].c].h); mk.data[i * 4] = rgb[0]; mk.data[i * 4 + 1] = rgb[1]; mk.data[i * 4 + 2] = rgb[2]; mk.data[i * 4 + 3] = inG[b] ? 230 : 70;
+  }
+  x.putImageData(mk, 0, 0);
+  var r3 = function (v) { return Math.round(v * 1000) / 1000; };
+  var all = R.order.map(function (j) { return R.res[j]; }), ok = R.blobs.filter(function (b) { return b.ok; });
+  var gs = R.groups.slice().sort(function (a, b) { return b.s - a.s; });
+  return {
+    best: all[0], all: all, pts: Math.round(20 * all[0].s), mask: cv.toDataURL('image/png'),
+    /* grupos: [paletas, nota, x, y, ancho, alto, colores]; si dos paletas arman el mismo grupo (comparten colores,
+       como Sello y FAA!), va uno solo con las dos */
+    groups: gs.reduce(function (acc, g) {
+      var key = g.mem.slice().sort().join(','), o = acc.filter(function (a) { return a.key === key; })[0];
+      if (o) { o.ps.push(g.p); } else { acc.push({ key: key, ps: [g.p], g: g }); }
+      return acc;
+    }, []).slice(0, 14).map(function (a) { var g = a.g; return [a.ps, g.s, r3(g.b[0]), r3(g.b[1]), r3(g.b[2]), r3(g.b[3]), g.cols.length]; }),
+    nBlobs: ok.length, nDescartadas: ok.filter(function (b) { return !b.plano || b.persona; }).length,
+    cols: Object.keys(inG).reduce(function (a, m) { var c = R.blobs[m].c; if (a.indexOf(c) < 0) { a.push(c); } return a; }, [])
+  };
 }
 
 /* ---------- Huella (64 bits de luces y sombras) y rasgos ---------- */
@@ -373,17 +548,41 @@ if (isJuan()) {
 /* ---------- Debug: lo que se detectó, dibujado sobre la foto ---------- */
 function drawDet(cv, det, W, H) {
   cv.width = W; cv.height = H; var x = cv.getContext('2d'); x.clearRect(0, 0, W, H);
-  var lw = Math.max(2, W / 300);
-  (det.blobs || []).forEach(function (b) {
-    var col = COLS[b[0]] ? COLS[b[0]].h : '#fff';
-    x.strokeStyle = col; x.lineWidth = lw; x.setLineDash([lw * 3, lw * 2]); x.strokeRect(b[1] * W, b[2] * H, b[3] * W, b[4] * H);
-    x.fillStyle = col; x.fillRect(b[1] * W, b[2] * H, lw * 6, lw * 6);
-  });
-  x.setLineDash([]);
-  (det.faces || []).forEach(function (f) {
-    x.strokeStyle = '#00FF66'; x.lineWidth = lw * 1.5; x.strokeRect(f[0] * W, f[1] * H, f[2] * W, f[3] * H);
-    x.fillStyle = '#00FF66'; x.font = '800 ' + Math.max(12, W / 50) + 'px system-ui'; x.fillText(Math.round(f[4] * 100) + '%', f[0] * W, f[1] * H - 4);
-  });
+  var lw = Math.max(2, W / 300), fs = Math.max(12, W / 50);
+  /* tocar la foto muestra u oculta el overlay */
+  cv.onclick = function () { cv.style.opacity = cv.style.opacity === '0' ? '' : '0'; };
+  function etiqueta(t, X, Y, col) {
+    x.font = '800 ' + fs + 'px system-ui'; var tw = x.measureText(t).width;
+    x.fillStyle = 'rgba(0,0,0,.75)'; x.fillRect(X, Y, tw + 8, fs + 6); x.fillStyle = col; x.fillText(t, X + 4, Y + fs);
+  }
+  function resto() {
+    /* fotos viejas (antes del detector de manchas): recuadros de las manchas de color */
+    if (!det.mask) {
+      (det.blobs || []).forEach(function (b) {
+        var col = COLS[b[0]] ? COLS[b[0]].h : '#fff';
+        x.strokeStyle = col; x.lineWidth = lw; x.setLineDash([lw * 3, lw * 2]); x.strokeRect(b[1] * W, b[2] * H, b[3] * W, b[4] * H);
+        x.fillStyle = col; x.fillRect(b[1] * W, b[2] * H, lw * 6, lw * 6);
+      });
+    }
+    /* zona de cada persona (lo que no cuenta para las paletas), punteada */
+    x.setLineDash([lw * 3, lw * 3]); x.strokeStyle = 'rgba(0,255,102,.55)'; x.lineWidth = lw;
+    if (det.mask) { (det.faces || []).forEach(function (f) { var z = zonaPersona(f); x.strokeRect(z[0] * W, z[1] * H, (z[2] - z[0]) * W, (z[3] - z[1]) * H); }); }
+    x.setLineDash([]);
+    /* grupos de manchas de una paleta: recuadro blanco con paleta(s), nota y cantidad de colores */
+    (det.groups || []).forEach(function (g) {
+      x.strokeStyle = '#fff'; x.lineWidth = lw; x.strokeRect(g[2] * W, g[3] * H, g[4] * W, g[5] * H);
+      etiqueta([].concat(g[0]).map(function (j) { return PALS[j][0]; }).join('/') + ' ' + g[1] + ' · ' + g[6] + ' col.', g[2] * W, g[3] * H, '#fff');
+    });
+    (det.faces || []).forEach(function (f) {
+      x.strokeStyle = '#00FF66'; x.lineWidth = lw * 1.5; x.strokeRect(f[0] * W, f[1] * H, f[2] * W, f[3] * H);
+      x.fillStyle = '#00FF66'; x.font = '800 ' + fs + 'px system-ui'; x.fillText(Math.round(f[4] * 100) + '%', f[0] * W, f[1] * H - 4);
+    });
+  }
+  if (!det.mask) { resto(); return; }
+  /* manchas: en su color si forman parte de un grupo, tenues si quedaron sueltas o se descartaron */
+  var im = new Image();
+  im.onload = function () { x.imageSmoothingEnabled = false; x.globalAlpha = 0.85; x.drawImage(im, 0, 0, W, H); x.globalAlpha = 1; x.imageSmoothingEnabled = true; resto(); };
+  im.onerror = resto; im.src = det.mask;
 }
 function dbgText(det, extra) {
   var s = det.server || {}, p = s.partes || det.partes || {}, b = det.pal || {};
@@ -391,12 +590,14 @@ function dbgText(det, extra) {
     'base ' + (p.base != null ? p.base : 5) + ' · caras ' + (p.caras != null ? p.caras : '?') + ' · paleta ' + (p.paleta != null ? p.paleta : '?') +
       (p.variedadTodos != null ? ' · variedad vs todas ' + p.variedadTodos + ' · vs propias ' + p.variedadPropias : ''),
     '<b>Caras</b> ' + (det.faces || []).length + ' (3 pts c/u, tope 24)' + (det.facesErr ? ' · NO SE PUDO CARGAR EL DETECTOR' : ''),
-    '<b>Paleta</b> ' + (b.n || '-') + ': ' + (b.present || 0) + '/4 colores, ' + Math.round((b.cov || 0) * 100) + '% de la foto, nota ' + (b.s || 0) + ' → ' + (det.palPts || 0) + ' pts',
+    det.palV ? '<b>Paleta</b> ' + (b.n || '-') + ': ' + (b.present || 0) + '/4 colores en su mejor grupo, ' + (b.grupos || 0) + ' grupo(s), ' + Math.round((b.cov || 0) * 100) + '% de la foto, nota ' + (b.s || 0) + ' → ' + (det.palPts || 0) + ' pts'
+      : '<b>Paleta</b> ' + (b.n || '-') + ': ' + (b.present || 0) + '/4 colores, ' + Math.round((b.cov || 0) * 100) + '% de la foto, nota ' + (b.s || 0) + ' → ' + (det.palPts || 0) + ' pts',
+    det.palV ? '<b>Manchas</b> ' + (det.nBlobs || 0) + ' de colores de la identidad · ' + (det.nDesc || 0) + ' descartadas (con textura o sobre una persona) · grupos con recuadro blanco · tocá la foto para ver u ocultar' : '',
     '<b>Otras paletas</b> ' + (det.palAll || []).slice(1, 4).map(function (r) { return r.n + ' ' + r.s; }).join(' · ')];
   if (s.parecidoTodos != null) { lines.push('<b>Parecido</b> máx. con todas ' + s.parecidoTodos + ' · con las propias ' + s.parecidoPropias + (s.repetidaDe ? ' · repetida de ' + s.repetidaDe : '')); }
   if (det.kb) { lines.push('<b>Archivo</b> ' + det.W + '×' + det.H + ' · ' + det.kb + ' KB · calidad ' + det.q + ' · huella ' + (det.hash || '')); }
-  var legend = '<div class="legend">' + (det.blobs || []).reduce(function (a, b) { if (a.indexOf(b[0]) < 0) { a.push(b[0]); } return a; }, []).map(function (c) { return '<span><i style="background:' + COLS[c].h + '"></i>' + COLS[c].h + '</span>'; }).join('') + '</div>';
-  return '<div class="dbg">' + lines.join('\n') + '</div>' + legend;
+  var legend = '<div class="legend">' + (det.palCols || (det.blobs || []).reduce(function (a, b) { if (a.indexOf(b[0]) < 0) { a.push(b[0]); } return a; }, [])).map(function (c) { return '<span><i style="background:' + COLS[c].h + '"></i>' + COLS[c].h + '</span>'; }).join('') + '</div>';
+  return '<div class="dbg">' + lines.filter(Boolean).join('\n') + '</div>' + legend;
 }
 
 /* ---------- Ver una foto ---------- */
@@ -458,7 +659,6 @@ function prepare(file) {
     var up = canvasOf(img, 1080), work = canvasOf(img, 1600), show = $('uCv');
     show.width = up.width; show.height = up.height; show.getContext('2d').drawImage(up, 0, 0);
     var det = { W: up.width, H: up.height };
-    var pal = paletas(up); det.pal = pal.best; det.palAll = pal.all; det.blobs = pal.blobs; det.palPts = pal.pts;
     det.hash = huella(up); prog(0.05);
     return Promise.all([
       faceModels().then(function (m) { return faces(work, work.width, work.height, m, function (p) { prog(0.05 + p * 0.8); }); })
@@ -467,6 +667,10 @@ function prepare(file) {
     ]).then(function (r) {
       var k = up.width / work.width;
       det.faces = r[0].map(function (h) { return [Math.round(h.box[0] * k) / up.width, Math.round(h.box[1] * k) / up.height, Math.round(h.box[2] * k) / up.width, Math.round(h.box[3] * k) / up.height, Math.round(h.sc * 100) / 100]; });
+      /* las paletas van después de las caras: lo que cae sobre una persona (piel, pelo, ropa) no cuenta */
+      var pal = paletas(up, det.faces);
+      det.pal = pal.best; det.palAll = pal.all; det.palPts = pal.pts; det.groups = pal.groups; det.mask = pal.mask; det.palCols = pal.cols;
+      det.nBlobs = pal.nBlobs; det.nDesc = pal.nDescartadas; det.palV = 2;
       det.partes = { base: 5, caras: Math.min(24, det.faces.length * 3), paleta: det.palPts };
       det.kb = r[2].kb; det.q = r[2].q; prog(1);
       cur = { det: det, emb: r[1], img: r[2].b64 };
