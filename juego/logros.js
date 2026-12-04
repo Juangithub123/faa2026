@@ -93,6 +93,10 @@ var G = {
       { id: 'segu', n: 'En racha', d: 'Hacé 3 tomas seguidas de más de 2000 m.', p: 80, ok: function (R, c, T) { return (T.streak || 0) >= 3; } },
       { id: 'mara', n: 'Maratón', d: 'Jugá 20 tomas en un mismo día.', p: 40, ok: function (R, c, T) { return ((T.dayRuns || {})[today()] || 0) >= 20; } }
     ] },
+    { g: 'Hall of Fame', i: '★', list: [
+      { id: 'hofjuj', unica: 'Jujarda', n: 'Récord absoluto', d: 'Medalla única de Jujarda: 22.669 m en una sola toma (4/12/2026).', p: 500, ok: function () { return false; } },
+      { id: 'hoflucio', unica: 'Lucio', n: 'Pionero de los 18 km', d: 'Medalla única de Lucio: el primero en pasar los 18.000 m (18.405 m, 28/11/2026).', p: 500, ok: function () { return false; } }
+    ] },
     { g: 'Secretas', i: '?', list: [
       { id: 'chau', s: 1, end: 1, n: 'Corte rápido', d: 'Chocá antes de los 10 m.', p: 10, ok: function (R) { return R.dist < 10; } },
       { id: 'cien', s: 1, end: 1, n: 'Redondo', d: 'Terminá una toma justo en 100 m.', p: 30, ok: function (R) { return R.dist === 100; } },
@@ -123,7 +127,7 @@ function points() {
 function level(p) { var i = 0; while (i + 1 < LEVELS.length && p >= LEVELS[i + 1][0]) { i++; } return { n: i + 1, name: LEVELS[i][1], from: LEVELS[i][0], to: i + 1 < LEVELS.length ? LEVELS[i + 1][0] : null }; }
 function counts() {
   var have = 0, total = 0, st = gs();
-  all().forEach(function (m) { var k = m.t ? m.t.length : 1; total += k; have += Math.min(k, st.got[m.id] || 0); });
+  all().forEach(function (m) { if (m.unica && !st.got[m.id]) { return; } var k = m.t ? m.t.length : 1; total += k; have += Math.min(k, st.got[m.id] || 0); });
   return { have: have, total: total };
 }
 function clave() {
@@ -333,7 +337,19 @@ var syncMsg = '', syncing = false;
 function sync() {
   if (!API.server || !nick() || syncing) { return; }
   syncing = true; syncMsg = 'Sincronizando…';
-  API.server.sync(API.payload()).then(function () { syncing = false; syncMsg = 'Sincronizadas.'; var s = $('lg-sst'); if (s) { s.textContent = syncMsg; } })
+  API.server.sync(API.payload()).then(function (j) {
+    syncing = false; syncMsg = 'Sincronizadas.'; var s = $('lg-sst'); if (s) { s.textContent = syncMsg; }
+    /* medallas únicas: las otorga la planilla (pestaña "especiales"), no se pueden ganar jugando */
+    var nuevas = [];
+    ((j && j.esp) || []).forEach(function (c) {
+      var p = String(c).split('.'), g = null;
+      Object.keys(G).forEach(function (k) { if (G[k].pre === p[0]) { g = k; } });
+      if (!g) { return; }
+      var m = all(g).filter(function (x) { return x.id === p[1]; })[0], st = gs(g);
+      if (m && !st.got[m.id]) { st.got[m.id] = 1; st.at[m.id] = Date.now(); if (g === game) { nuevas.push({ m: m, tier: 1, pts: m.p }); } }
+    });
+    if (nuevas.length) { save(); nuevas.forEach(toast); renderStart(); setTimeout(sync, 500); }
+  })
     .catch(function (e) {
       syncing = false;
       syncMsg = e.message === 'apodo-ocupado' ? 'Ese apodo ya tiene medallas en otro teléfono: si es tuyo, traelas con el código de ese teléfono.' :

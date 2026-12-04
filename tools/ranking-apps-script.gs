@@ -3,6 +3,7 @@ var JUEGOS = { carriles: 30, clasico: 50, teratiles: 20000 };
 // Puntaje máximo aceptado (Tera Tiles suma mucho más que los metros de los corredores).
 var TOPE = { teratiles: 10000000 };
 
+// Versión 8: medallas únicas que se otorgan desde la pestaña "especiales" (Hall of Fame).
 // Versión 7: medallas (pestaña "logros", ranking de coleccionistas, rareza y nivel al lado del apodo),
 // control del tiempo de cada toma de carriles y columna "Revisar" para tomas con muy pocos movimientos.
 // Versión 6: suma Tera Tiles (ranking por tema) al ranking y al pozo común.
@@ -194,7 +195,7 @@ function guardarLogros(q) {
   } finally {
     lock.releaseLock();
   }
-  return conLogros({ ok: true, sync: 1 });
+  return conLogros({ ok: true, sync: 1, esp: especiales(n) });
 }
 // Pasar medallas a otro teléfono: con el apodo y el código del teléfono anterior.
 function recuperar(q) {
@@ -202,4 +203,27 @@ function recuperar(q) {
   var r = datosLogros().filter(function (x) { return x.n.toLowerCase() === n.toLowerCase(); })[0];
   if (!r || r.k !== cifrar(k, n)) return { ok: false, err: 'clave' };
   return { ok: true, sync: 1, med: r.med, datos: r.datos, pts: r.p };
+}
+
+// ---------- Medallas únicas ----------
+// Pestaña "especiales": una fila por apodo y medalla (código del catálogo, por ejemplo c.hofjuj).
+// La medalla le llega a ese apodo la próxima vez que su teléfono sincroniza (el apodo ya está atado a su teléfono).
+function hojaEspeciales() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('especiales');
+  if (!sh) {
+    sh = ss.insertSheet('especiales');
+    sh.appendRow(['Apodo', 'Medalla', 'Motivo']);
+    sh.appendRow(['Jujarda', 'c.hofjuj', 'Récord absoluto: 22.669 m (4/12/2026)']);
+    sh.appendRow(['Jujarda pro', 'c.hofjuj', 'Récord absoluto: 22.669 m (4/12/2026)']);
+    sh.appendRow(['Lucio', 'c.hoflucio', 'Primero en pasar los 18 km: 18.405 m (28/11/2026)']);
+    sh.appendRow(['Lucio pc', 'c.hoflucio', 'Primero en pasar los 18 km: 18.405 m (28/11/2026)']);
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+function especiales(n) {
+  var k = String(n).toLowerCase();
+  return hojaEspeciales().getDataRange().getValues().slice(1)
+    .filter(function (r) { return String(r[0]).toLowerCase() === k && r[1]; })
+    .map(function (r) { return String(r[1]).trim(); });
 }
