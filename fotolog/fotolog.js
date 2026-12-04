@@ -6,7 +6,7 @@
 (function () {
 'use strict';
 /* dirección del Apps Script del fotolog (proyecto aparte, en la cuenta donde se guardan las fotos) */
-var URL = '';
+var URL = 'https://script.google.com/macros/s/AKfycbwOR6KTRkTwLGHUFU_Yw_Ye_RKy45CLkZb6fz_QtbqjChWq3pMUlcwk6NkBdjMx2LAU/exec';
 var MP = '../mascaras/mp/';
 var FD_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/latest/blaze_face_short_range.tflite';
 var LM_MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/latest/face_landmarker.task';
