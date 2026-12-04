@@ -4,7 +4,7 @@
 'use strict';
 var URL = 'https://script.google.com/macros/s/AKfycbwxL9zxyDG1T9gg9pPqzpRNzI5wFGNc9XR6aMMdax-PdUywFKKR-ace5_Biw4nfhT_MkA/exec';
 
-var VER = '4/12 a', NICK = 'faa26-nick', POZO = 'faa26-pozo-pend', game = '', last = null, sent = false;
+var VER = '4/12 b', NICK = 'faa26-nick', POZO = 'faa26-pozo-pend', game = '', last = null, sent = false;
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function clean(n) { return String(n || '').replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ _.]/g, '').replace(/^[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ]+/, '').slice(0, 12); }
@@ -59,21 +59,21 @@ function css() {
     '.rk-hof{border:2px solid #F4C95C;border-radius:14px;padding:8px 10px 10px;background:linear-gradient(160deg,rgba(244,201,92,.22),rgba(224,69,123,.12));display:grid;gap:8px}' +
     '.rk-hof h3{margin:0;text-align:center;font:900 14px system-ui;letter-spacing:.12em;text-transform:uppercase;color:#F4C95C}' +
     '.rk-hof div{display:flex;gap:10px;align-items:center}.rk-hof img{width:44px;height:44px;flex:none}.rk-hof p{margin:0;display:grid;gap:1px;text-align:left}' +
-    '.rk-hof b{font:900 17px system-ui;color:#F6EFC4}.rk-hof span{font:800 12.5px system-ui;color:#F4C95C}.rk-hof small{font:600 12px/1.3 system-ui;opacity:.85}' +
+    '.rk-hof b{font:900 17px system-ui;color:#F6EFC4}.rk-hof span{font:800 12.5px system-ui;color:#F4C95C}.rk-hof small{font:600 12px/1.3 system-ui;opacity:.85}.rk-hof q{font:italic 700 12.5px/1.3 system-ui;color:#E0457B;margin-top:2px}' +
     '.rk-pozo{margin:0;padding:8px 12px;border-radius:12px;background:rgba(116,198,232,.14);border:1px solid rgba(116,198,232,.55);color:#F6EFC4;font:600 13.5px/1.3 system-ui;text-align:center}.rk-pozo b{color:#74C6E8;font:900 17px ui-monospace,Menlo,monospace}.rk-pozo small{display:block;opacity:.8;font-size:12px;margin-top:2px}';
   document.head.appendChild(s);
 }
 /* Hall of Fame: marcas históricas de cada juego (se cargan a mano acá) */
 var HOF = {
   carriles: [
-    { n: 'Jujarda', t: 'Récord absoluto', d: '22.669 m en una sola toma: 16 min 17 s sin chocar (4/12/2026).' },
-    { n: 'Lucio', t: 'El primero en pasar los 18 km', d: '18.405 m (28/11/2026), cuando nadie había llegado ni a 7.000.' }
+    { n: 'Lucio', t: 'Récord absoluto', d: '35.757 m en una sola toma: casi 25 minutos sin chocar (4/12/2026). Antes, el primero en pasar los 18 km.', q: '¿A vos te parece? Así no se saca adelante el país.' },
+    { n: 'Jujarda', t: 'Rompió la barrera de los 20 km', d: '22.669 m en una sola toma: 16 min 17 s sin chocar (4/12/2026).' }
   ]
 };
 function hofHtml() {
   var L = HOF[game]; if (!L) { return ''; }
   return '<div class="rk-hof"><h3>★ Hall of Fame ★</h3>' + L.map(function (h) {
-    return '<div><img src="../escenarios/sello-faa.webp" alt=""><p><b>' + esc(h.n) + '</b><span>' + esc(h.t) + '</span><small>' + esc(h.d) + '</small></p></div>';
+    return '<div><img src="../escenarios/sello-faa.webp" alt=""><p><b>' + esc(h.n) + '</b><span>' + esc(h.t) + '</span><small>' + esc(h.d) + '</small>' + (h.q ? '<q>' + esc(h.q) + '</q>' : '') + '</p></div>';
   }).join('') + '</div>';
 }
 function block(id) {
