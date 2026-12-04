@@ -353,7 +353,10 @@ function render() {
 function load() {
   if (!URL) { render(); return; }
   var q = { op: 'lista', clave: clave() }; if (DEBUG && admin) { q.admin = admin; }
-  call(q).then(function (j) { LIST = j; render(); }).catch(function () { $('main').innerHTML = '<p class="msg">No se pudo cargar. Revisá la conexión.</p>'; });
+  call(q).then(function (j) { LIST = j; render(); }).catch(function (e) {
+    /* el detalle del error ayuda a encontrar el problema (si Google devuelve una página en vez de datos, llega como "red") */
+    $('main').innerHTML = '<p class="msg">No se pudo cargar. Revisá la conexión.</p><p class="small" style="text-align:center">Detalle: ' + esc(e.message) + '</p>';
+  });
 }
 document.querySelectorAll('.tabs button').forEach(function (b) {
   b.addEventListener('click', function () { tab = b.getAttribute('data-t'); document.querySelectorAll('.tabs button').forEach(function (x) { x.setAttribute('aria-pressed', x === b); }); render(); });

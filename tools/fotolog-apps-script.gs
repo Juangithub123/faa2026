@@ -42,14 +42,24 @@ function doPost(e) {
 }
 
 // ---------- Planilla ----------
+// Si el proyecto está adentro de una planilla (Extensiones → Apps Script), usa esa. Si se creó suelto desde
+// script.google.com, crea una planilla "FAA Fotolog (datos)" en este Drive y la recuerda.
+function libro() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  if (ss) return ss;
+  var P = PropertiesService.getScriptProperties(), id = P.getProperty('PLANILLA');
+  if (id) return SpreadsheetApp.openById(id);
+  ss = SpreadsheetApp.create('FAA Fotolog (datos)'); P.setProperty('PLANILLA', ss.getId());
+  return ss;
+}
 var COLS = ['ID', 'Fecha', 'Apodo', 'Archivo', 'Puntos', 'Caras', 'Paleta', 'Variedad', 'Repetida', 'Estado', 'Motivo', 'Huella', 'Rasgos', 'Detalle', 'Token', 'Teléfono'];
 function hoja() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('fotos');
+  var ss = libro(), sh = ss.getSheetByName('fotos');
   if (!sh) { sh = ss.insertSheet('fotos'); sh.appendRow(COLS); sh.setFrozenRows(1); }
   return sh;
 }
 function hojaApodos() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('apodos');
+  var ss = libro(), sh = ss.getSheetByName('apodos');
   if (!sh) { sh = ss.insertSheet('apodos'); sh.appendRow(['Apodo', 'Clave (cifrada)']); sh.setFrozenRows(1); }
   return sh;
 }
@@ -151,7 +161,7 @@ function subir(b) {
 function pub(f) { return { id: f.id, n: f.n, file: f.file, pts: f.pts, t: f.fecha ? new Date(f.fecha).getTime() : 0, st: f.st, motivo: f.motivo }; }
 // ---------- Likes: uno por teléfono por foto (se puede sacar); las fotos propias no se pueden votar ----------
 function hojaLikes() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('likes');
+  var ss = libro(), sh = ss.getSheetByName('likes');
   if (!sh) { sh = ss.insertSheet('likes'); sh.appendRow(['Foto', 'Teléfono', 'Fecha']); sh.setFrozenRows(1); }
   return sh;
 }
