@@ -9,6 +9,7 @@ var CONF = {
   carpeta: 'FAA Fotolog',
   maxKB: 450,        // tamaño máximo aceptado por foto
   porDia: 10,        // fotos por teléfono por día
+  likesPorDia: 300,  // likes por teléfono por día
   total: 5000,       // tope total de fotos (para no llenar el Drive)
   topes: { caras: 24, paleta: 20 }   // máximo de puntos que puede declarar el teléfono en cada rubro
 };
@@ -21,6 +22,7 @@ function doGet(e) {
     else if (q.op === 'anular') out = anular(q, true);
     else if (q.op === 'restaurar') out = anular(q, false);
     else if (q.op === 'estado') out = estado(q);
+    else if (q.op === 'like') out = like(q);
     else out = { ok: false, err: 'op' };
   } catch (err) {
     out = { ok: false, err: 'script: ' + (err && err.message ? err.message : String(err)) };
@@ -147,9 +149,56 @@ function subir(b) {
 
 // ---------- Galería y ranking ----------
 function pub(f) { return { id: f.id, n: f.n, file: f.file, pts: f.pts, t: f.fecha ? new Date(f.fecha).getTime() : 0, st: f.st, motivo: f.motivo }; }
+// ---------- Likes: uno por teléfono por foto (se puede sacar); las fotos propias no se pueden votar ----------
+function hojaLikes() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet(), sh = ss.getSheetByName('likes');
+  if (!sh) { sh = ss.insertSheet('likes'); sh.appendRow(['Foto', 'Teléfono', 'Fecha']); sh.setFrozenRows(1); }
+  return sh;
+}
+function likes() {
+  return hojaLikes().getDataRange().getValues().slice(1).map(function (r, i) { return { id: String(r[0]), tel: String(r[1]), fecha: r[2], fila: i + 2 }; }).filter(function (l) { return l.id; });
+}
+function like(q) {
+  var k = String(q.clave || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (k.length !== 8) return { ok: false, err: 'clave' };
+  var tel = cifrar(k), lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return { ok: false, err: 'ocupado' };
+  try {
+    var f = filas().filter(function (x) { return x.id === q.id && x.st === 'ok'; })[0];
+    if (!f) return { ok: false, err: 'no' };
+    if (f.tel === tel) return { ok: false, err: 'propia' };
+    var L = likes(), mio = L.filter(function (l) { return l.id === f.id && l.tel === tel; })[0], sh = hojaLikes();
+    if (mio) { sh.deleteRow(mio.fila); }
+    else {
+      var hoy = new Date().toDateString();
+      if (L.filter(function (l) { return l.tel === tel && l.fecha && new Date(l.fecha).toDateString() === hoy; }).length >= CONF.likesPorDia) return { ok: false, err: 'limite' };
+      sh.appendRow([f.id, tel, new Date()]);
+    }
+    var n = L.filter(function (l) { return l.id === f.id; }).length + (mio ? -1 : 1);
+    return { ok: true, id: f.id, likes: n, yo: !mio };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 function lista(q) {
-  var F = filas(), adm = esAdmin(q.admin);
-  var vis = F.filter(function (f) { return adm || f.st === 'ok'; }).reverse().slice(0, 300).map(pub);
+  var F = filas(), adm = esAdmin(q.admin), L = likes(), cnt = {}, mios = {};
+  var tel = q.clave ? cifrar(String(q.clave).toUpperCase().replace(/[^A-Z0-9]/g, '')) : '';
+  L.forEach(function (l) { cnt[l.id] = (cnt[l.id] || 0) + 1; if (tel && l.tel === tel) mios[l.id] = 1; });
+  F.forEach(function (f) { f.likes = cnt[f.id] || 0; });
+  var vis = F.filter(function (f) { return adm || f.st === 'ok'; }).reverse().slice(0, 300).map(function (f) {
+    var o = pub(f); o.likes = f.likes; if (mios[f.id]) o.yo = 1; if (tel && f.tel === tel) o.propia = 1; return o;
+  });
+  // ranking de la gente: likes recibidos por cada apodo, y las fotos más votadas
+  var lk = {};
+  F.forEach(function (f) {
+    if (f.st !== 'ok') return;
+    var k = f.n.toLowerCase(); if (!lk[k]) lk[k] = { n: f.n, p: 0, c: 0 };
+    lk[k].p += f.likes; lk[k].c++;
+  });
+  var topLikes = Object.keys(lk).map(function (k) { return lk[k]; }).filter(function (r) { return r.p > 0; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 20);
+  var masVotadas = F.filter(function (f) { return f.st === 'ok' && f.likes > 0; }).sort(function (a, b) { return b.likes - a.likes; }).slice(0, 12)
+    .map(function (f) { var o = pub(f); o.likes = f.likes; return o; });
   var tot = {};
   F.forEach(function (f) {
     if (f.st !== 'ok') return;
@@ -157,7 +206,7 @@ function lista(q) {
     tot[k].p += f.pts; tot[k].c++;
   });
   var rk = Object.keys(tot).map(function (k) { return tot[k]; }).sort(function (a, b) { return b.p - a.p; }).slice(0, 20);
-  return { ok: true, fotos: vis, top: rk, total: F.length, admin: adm };
+  return { ok: true, fotos: vis, top: rk, topLikes: topLikes, masVotadas: masVotadas, total: F.length, admin: adm };
 }
 function debug(q) {
   var f = filas().filter(function (x) { return x.id === q.id; })[0];

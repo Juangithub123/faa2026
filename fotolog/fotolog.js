@@ -332,18 +332,27 @@ function render() {
   if (tab === 'fotos') {
     if (!LIST.fotos.length) { m.innerHTML = '<p class="msg">Todavía no hay fotos. ¡Subí la primera!</p>'; return; }
     m.innerHTML = '<div class="grid">' + LIST.fotos.map(function (f) {
-      return '<button type="button" data-id="' + esc(f.id) + '"' + (f.st !== 'ok' ? ' class="off"' : '') + ' style="background-image:url(\'' + thumb(f.file, 300) + '\')"><span>' + esc(f.n) + '</span></button>';
+      return '<button type="button" data-id="' + esc(f.id) + '"' + (f.st !== 'ok' ? ' class="off"' : '') + ' style="background-image:url(\'' + thumb(f.file, 300) + '\')"><span>' + esc(f.n) + '</span>' + (f.likes ? '<i class="lk' + (f.yo ? ' on' : '') + '">♥ ' + f.likes + '</i>' : '') + '</button>';
     }).join('') + '</div>';
   } else {
-    var me = nick().toLowerCase();
-    m.innerHTML = LIST.top.length ? '<ol class="rk">' + LIST.top.map(function (r, i) {
-      return '<li' + (r.n.toLowerCase() === me ? ' class="me"' : '') + '><b>' + (i + 1) + '</b><span>' + esc(r.n) + ' <small>· ' + r.c + (r.c === 1 ? ' foto' : ' fotos') + '</small></span><em>' + r.p + ' pts</em></li>';
-    }).join('') + '</ol>' : '<p class="msg">Todavía no hay puntos.</p>';
+    var me = nick().toLowerCase(), rk = function (rows, unit, empty) {
+      return rows && rows.length ? '<ol class="rk">' + rows.map(function (r, i) {
+        return '<li' + (r.n.toLowerCase() === me ? ' class="me"' : '') + '><b>' + (i + 1) + '</b><span>' + esc(r.n) + ' <small>· ' + r.c + (r.c === 1 ? ' foto' : ' fotos') + '</small></span><em>' + r.p + unit + '</em></li>';
+      }).join('') + '</ol>' : '<p class="msg">' + empty + '</p>';
+    };
+    var sub = lsGet('faa26-foto-rk') || 'pts';
+    m.innerHTML = '<div class="tabs sub"><button type="button" data-rk="pts" aria-pressed="' + (sub === 'pts') + '">Por puntos</button><button type="button" data-rk="likes" aria-pressed="' + (sub === 'likes') + '">Elegidas por la gente</button></div>' +
+      (sub === 'pts' ? '<p class="small">Puntos que da cada foto según lo que se detecta en ella.</p>' + rk(LIST.top, ' pts', 'Todavía no hay puntos.')
+        : '<p class="small">Likes que recibió cada persona en sus fotos.</p>' + rk(LIST.topLikes, ' ♥', 'Todavía nadie dio likes.') +
+          ((LIST.masVotadas || []).length ? '<h3 class="h3">Las más votadas</h3><div class="grid">' + LIST.masVotadas.map(function (f) {
+            return '<button type="button" data-id="' + esc(f.id) + '" style="background-image:url(\'' + thumb(f.file, 300) + '\')"><span>' + esc(f.n) + '</span><i class="lk">♥ ' + f.likes + '</i></button>';
+          }).join('') + '</div>' : ''));
+    m.querySelectorAll('[data-rk]').forEach(function (b) { b.addEventListener('click', function () { lsSet('faa26-foto-rk', b.getAttribute('data-rk')); render(); }); });
   }
 }
 function load() {
   if (!URL) { render(); return; }
-  var q = { op: 'lista' }; if (DEBUG && admin) { q.admin = admin; }
+  var q = { op: 'lista', clave: clave() }; if (DEBUG && admin) { q.admin = admin; }
   call(q).then(function (j) { LIST = j; render(); }).catch(function () { $('main').innerHTML = '<p class="msg">No se pudo cargar. Revisá la conexión.</p>'; });
 }
 document.querySelectorAll('.tabs button').forEach(function (b) {
@@ -386,10 +395,11 @@ function dbgText(det, extra) {
 
 /* ---------- Ver una foto ---------- */
 function openPhoto(id) {
-  var f = LIST.fotos.filter(function (x) { return x.id === id; })[0]; if (!f) { return; }
+  var f = LIST.fotos.concat(LIST.masVotadas || []).filter(function (x) { return x.id === id; })[0]; if (!f) { return; }
   var d = new Date(f.t), when = f.t ? d.toLocaleDateString('es-AR', { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '';
   var h = '<div class="pic"><img id="vImg" src="' + thumb(f.file, 1080) + '" alt=""><canvas class="ov" id="vOv"></canvas></div>' +
-    '<div class="row"><b style="font-size:18px;flex:1">' + esc(f.n) + '</b><span>' + f.pts + ' pts</span></div><p class="small">' + esc(when) + (f.st !== 'ok' ? ' · <b style="color:#E0457B">ANULADA</b> ' + esc(f.motivo) : '') + '</p>';
+    '<div class="row"><b style="font-size:18px;flex:1">' + esc(f.n) + '</b><span>' + f.pts + ' pts</span>' +
+      (f.st === 'ok' ? '<button type="button" class="heart' + (f.yo ? ' on' : '') + '" id="vLike"' + (f.propia ? ' disabled title="Es tu foto"' : '') + '>♥ <b>' + (f.likes || 0) + '</b></button>' : '') + '</div><p class="small">' + esc(when) + (f.st !== 'ok' ? ' · <b style="color:#E0457B">ANULADA</b> ' + esc(f.motivo) : '') + '</p>';
   if (DEBUG) {
     h += '<div id="vDbg"><p class="small">Cargando el detalle…</p></div>';
     h += '<div class="dbg" style="display:grid;gap:8px"><b>Moderación</b>' + (admin ? '' : '<div class="row"><input type="text" id="adm" placeholder="Código de administración"><button class="alt" type="button" id="admOk">Guardar</button></div>') +
@@ -398,7 +408,17 @@ function openPhoto(id) {
   }
   h += '<button class="alt" type="button" id="vClose">Volver</button>';
   $('viewBox').innerHTML = h; $('view').hidden = false; $('view').scrollTop = 0;
-  $('vClose').addEventListener('click', function () { $('view').hidden = true; });
+  $('vClose').addEventListener('click', function () { $('view').hidden = true; render(); });
+  if ($('vLike') && !f.propia) {
+    $('vLike').addEventListener('click', function () {
+      var b = this; if (b.dataset.busy) { return; } b.dataset.busy = '1';
+      /* se muestra al toque y después se confirma con la planilla */
+      f.yo = f.yo ? 0 : 1; f.likes = (f.likes || 0) + (f.yo ? 1 : -1); b.classList.toggle('on', !!f.yo); b.querySelector('b').textContent = f.likes;
+      call({ op: 'like', id: f.id, clave: clave() }).then(function (j) { f.likes = j.likes; f.yo = j.yo ? 1 : 0; })
+        .catch(function () { f.yo = f.yo ? 0 : 1; f.likes += f.yo ? 1 : -1; })
+        .then(function () { delete b.dataset.busy; b.classList.toggle('on', !!f.yo); b.querySelector('b').textContent = f.likes; });
+    });
+  }
   if (!DEBUG) { return; }
   call({ op: 'debug', id: id }).then(function (j) {
     var det = {}; try { det = JSON.parse(j.det || '{}'); } catch (e) {}
