@@ -273,6 +273,7 @@ function update(dt) {
   playT += dt;
   speed = speedAt(dist / PXM);
   var dz = speed * dt; dist += dz;
+  if (dist / PXM >= FINM) { fin(); return; }
   rowZ -= dz; decoZ -= dz;
   for (var i = obs.length - 1; i >= 0; i--) { obs[i].z -= dz; if (obs[i].z + obs[i].len < -D + 20) { obs.splice(i, 1); R.passed++; } }
   for (i = coins.length - 1; i >= 0; i--) { coins[i].z -= dz; if (coins[i].z < -60) { coins.splice(i, 1); } }
@@ -674,6 +675,89 @@ function draw() {
   ctx.restore();
   if (st === 'play' || st === 'pause') { drawHud(); }
   if (st === 'over') { ctx.fillStyle = 'rgba(58,22,6,' + Math.min(0.35, deadT) + ')'; ctx.fillRect(0, 0, W, H); }
+}
+
+/* ---------- El final: pasar los 99.999 m termina el juego ----------
+   La imagen se congela, un agujero negro se traga el mundo píxel por píxel y queda un texto en negro.
+   La toma se anota como 99.999 m (el tope que acepta el ranking). Al tocar, se sale. */
+var FINM = 100000, FINTXT = 'listo, se terminó, ganaste, ya no hay nada más que hacer acá, podés hacer otra cosa, hablá con tu familia, tirate al lago, escribí en tu diario, lo que sea. Solo, dejáme en paz. Te deseo una vida feliz, seas quién seas.';
+function fin() {
+  st = 'fin'; dist = (FINM - 1) * PXM;
+  var m = FINM - 1;
+  if (LG) { R.dist = m; R.coins = nCoins; R.secs = playT; R.recs = m > best ? 1 : 0; LG.end(R, { pal: pal }); }
+  if (m > best) { best = m; lsSet(K.best, best); }
+  if (window.FAARank) { FAARank.over({ score: m, coins: nCoins, secs: playT, jumps: R.jumps, rolls: R.rolls, lanes: R.lanes, passed: R.passed, fin: true }); }
+  beep(95, 22, 9, 'sawtooth', 0.05);
+  if (navigator.vibrate) { try { navigator.vibrate([60, 120, 200, 300, 500]); } catch (e) {} }
+  /* foto del último cuadro, en una grilla de píxeles grandes */
+  var gw = 96, gh = Math.max(96, Math.round(gw * cv.height / Math.max(cv.width, 1))), snap = canvas(gw, gh), sg = snap.getContext('2d');
+  sg.drawImage(cv, 0, 0, gw, gh);
+  var src = new Uint32Array(sg.getImageData(0, 0, gw, gh).data.buffer);
+  var ov = canvas(gw, gh), og = ov.getContext('2d'), img = og.createImageData(gw, gh), buf = new Uint32Array(img.data.buffer);
+  ov.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;z-index:9999;image-rendering:pixelated;background:#000;touch-action:none;cursor:default';
+  var txt = document.createElement('div');
+  txt.style.cssText = 'position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:28px;box-sizing:border-box;color:#F6EFC4;font:600 clamp(17px,4.6vw,24px)/1.5 ui-monospace,Menlo,Consolas,monospace;text-align:left;white-space:pre-wrap;pointer-events:none';
+  var tx = document.createElement('p'); tx.style.cssText = 'margin:0;max-width:30em'; txt.appendChild(tx);
+  document.body.appendChild(ov); document.body.appendChild(txt);
+  var cx = gw / 2, cy = gh * 0.42, rmax = 0, P = [], i, x, y, dx, dy, r;
+  for (y = 0; y < gh; y++) { for (x = 0; x < gw; x++) { dx = x + 0.5 - cx; dy = y + 0.5 - cy; r = Math.sqrt(dx * dx + dy * dy); if (r > rmax) { rmax = r; } P.push({ c: src[y * gw + x], r: r, a: Math.atan2(dy, dx), t: 0 }); } }
+  /* cada píxel cae en su momento: los de cerca primero, con algo de azar para que se desarme de a poco */
+  var EAT = 9, FALL = 1.5;
+  P.forEach(function (q) { q.t = 0.8 + Math.pow(q.r / rmax, 0.9) * EAT + Math.random() * 0.9; });
+  var BLACK = 0xFF000000, RING = [0xFF7B45E0, 0xFF5CC9F4, 0xFFC4EFF6, 0xFF3E2BB0], t0 = performance.now(), done = false, typed = 0, typeT = null;
+  function put(px, py, c) { px = px | 0; py = py | 0; if (px >= 0 && py >= 0 && px < gw && py < gh) { buf[py * gw + px] = c; } }
+  function dark(c, k) { var r2 = (c & 255) * k, g2 = ((c >> 8) & 255) * k, b2 = ((c >> 16) & 255) * k; return (0xFF000000 | (b2 << 16) | (g2 << 8) | r2) >>> 0; }
+  function frame() {
+    var t = (performance.now() - t0) / 1000, k, q, u, rr, aa;
+    /* radio del horizonte: crece mientras come y al final se expande hasta tapar todo */
+    var rh = 1.5 + 7 * Math.min(1, t / (EAT + 1)) + (t > EAT + 2 ? Math.pow(t - EAT - 2, 2) * rmax : 0);
+    buf.fill(BLACK);
+    for (k = 0; k < P.length; k++) {
+      q = P[k]; u = (t - q.t) / FALL;
+      if (u >= 1) { continue; }
+      if (u < 0) {
+        /* lo que todavía no cae se curva hacia el agujero: se busca de qué píxel viene cada lugar (sin agujeros) */
+        if (q.r < rh) { continue; }
+        rr = q.r + rh * rh * 0.5 / Math.max(q.r, 2); aa = q.a - 0.6 * rh / Math.max(rr, 2);
+        x = Math.floor(cx + Math.cos(aa) * rr); y = Math.floor(cy + Math.sin(aa) * rr);
+        if (x >= 0 && y >= 0 && x < gw && y < gh && P[y * gw + x].t > t) { buf[k] = P[y * gw + x].c; }
+        continue;
+      }
+      rr = q.r * (1 - u) * (1 - u); aa = q.a + u * u * 5;
+      if (rr < rh) { continue; }
+      put(cx + Math.cos(aa) * rr, cy + Math.sin(aa) * rr, dark(q.c, 1 - u * 0.6));
+    }
+    /* disco de acreción */
+    if (t < EAT + 3) {
+      var n = Math.ceil(rh * 9) + 12;
+      for (k = 0; k < n; k++) {
+        aa = k / n * Math.PI * 2 + t * 3; rr = rh + 0.6 + Math.abs(Math.sin(k * 7.3 + t * 9)) * (1 + rh * 0.15);
+        put(cx + Math.cos(aa) * rr, cy + Math.sin(aa) * rr * 0.55, RING[(k + (t * 12 | 0)) % 4]);
+      }
+    }
+    for (y = Math.max(0, Math.floor(cy - rh)); y <= Math.min(gh - 1, Math.ceil(cy + rh)); y++) {
+      dy = y + 0.5 - cy;
+      for (x = Math.max(0, Math.floor(cx - rh)); x <= Math.min(gw - 1, Math.ceil(cx + rh)); x++) { dx = x + 0.5 - cx; if (dx * dx + dy * dy < rh * rh) { buf[y * gw + x] = BLACK; } }
+    }
+    og.putImageData(img, 0, 0);
+    if (rh < rmax * 1.5) { requestAnimationFrame(frame); } else { setTimeout(type, 1200); }
+  }
+  function type() {
+    typeT = setInterval(function () {
+      typed++; tx.textContent = FINTXT.slice(0, typed) + (typed < FINTXT.length ? '▌' : '');
+      var ch = FINTXT.charAt(typed - 1);
+      if (ch !== ' ') { beep(1500, 1100, 0.018, 'square', 0.012); }
+      if (typed >= FINTXT.length) { clearInterval(typeT); done = true; }
+    }, 55);
+  }
+  function salir() {
+    if (!done) { return; }
+    try { window.close(); } catch (e) {}
+    setTimeout(function () { location.replace('../../'); }, 250);
+  }
+  ov.addEventListener('pointerup', salir);
+  document.addEventListener('keydown', function (e) { if (st === 'fin') { e.stopImmediatePropagation(); e.preventDefault(); salir(); } }, true);
+  requestAnimationFrame(frame);
 }
 
 /* ---------- Bucle ---------- */
