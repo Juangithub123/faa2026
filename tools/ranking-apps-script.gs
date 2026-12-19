@@ -1,8 +1,9 @@
 // Puntos por segundo máximos posibles en cada juego (con margen): descarta puntajes imposibles.
 var JUEGOS = { carriles: 30, clasico: 50, teratiles: 20000 };
 // Puntaje máximo aceptado (Tera Tiles suma mucho más que los metros de los corredores).
-var TOPE = { teratiles: 10000000 };
+var TOPE = { teratiles: 10000000, carriles: 1000000 };
 
+// Versión 9: el tope de carriles sube a 1.000.000 m (antes 100.000; ya hay tomas de casi 97 km).
 // Versión 8: medallas únicas que se otorgan desde la pestaña "especiales" (Hall of Fame).
 // Versión 7: medallas (pestaña "logros", ranking de coleccionistas, rareza y nivel al lado del apodo),
 // control del tiempo de cada toma de carriles y columna "Revisar" para tomas con muy pocos movimientos.

@@ -94,8 +94,8 @@ var G = {
       { id: 'mara', n: 'Maratón', d: 'Jugá 20 tomas en un mismo día.', p: 40, ok: function (R, c, T) { return ((T.dayRuns || {})[today()] || 0) >= 20; } }
     ] },
     { g: 'Hall of Fame', i: '★', list: [
-      { id: 'hofjuj', unica: 'Jujarda', n: 'Récord absoluto', d: 'Medalla única de Jujarda: 44.565 m en una sola toma (18/12/2026), y antes la primera marca de más de 20 km.', p: 500, ok: function () { return false; } },
-      { id: 'hoflucio', unica: 'Lucio', n: 'Pionero de los 18 y los 35 km', d: 'Medalla única de Lucio: el primero en pasar los 18 km y los 35 km (35.757 m, 4/12/2026).', p: 500, ok: function () { return false; } }
+      { id: 'hofjuj', unica: 'Jujarda', n: 'Barrera de los 20 y los 40 km', d: 'Medalla única de Jujarda: la primera marca de más de 20 km y de más de 40 km (44.565 m, 18/12/2026).', p: 500, ok: function () { return false; } },
+      { id: 'hoflucio', unica: 'Lucio', n: 'Récord absoluto', d: 'Medalla única de Lucio: 96.717 m en una sola toma (19/12/2026), y antes el primero en pasar los 18 y los 35 km.', p: 500, ok: function () { return false; } }
     ] },
     { g: 'Secretas', i: '?', list: [
       { id: 'chau', s: 1, end: 1, n: 'Corte rápido', d: 'Chocá antes de los 10 m.', p: 10, ok: function (R) { return R.dist < 10; } },
