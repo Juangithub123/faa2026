@@ -4,7 +4,7 @@
 'use strict';
 var URL = 'https://script.google.com/macros/s/AKfycbwxL9zxyDG1T9gg9pPqzpRNzI5wFGNc9XR6aMMdax-PdUywFKKR-ace5_Biw4nfhT_MkA/exec';
 
-var VER = '19/12 c', NICK = 'faa26-nick', POZO = 'faa26-pozo-pend', game = '', last = null, sent = false;
+var VER = '19/12 d', NICK = 'faa26-nick', POZO = 'faa26-pozo-pend', game = '', last = null, sent = false;
 function $(id) { return document.getElementById(id); }
 function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 function clean(n) { return String(n || '').replace(/[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ _.]/g, '').replace(/^[^A-Za-z0-9ÁÉÍÓÚÜÑáéíóúüñ]+/, '').slice(0, 12); }
@@ -72,7 +72,7 @@ var HOF = {
 };
 function hofHtml() {
   var L = HOF[game]; if (!L) { return ''; }
-  return '<div class="rk-hof"><h3>★ Hall of Fame ★</h3><p class="rk-basta">Basta, por favor.</p><p class="rk-premio">Le primerx en superar los 99.999 m se gana $2027 (y ve el final del juego). Pierdan su tiempo para mi placer.</p>' + L.map(function (h) {
+  return '<div class="rk-hof"><h3>★ Hall of Fame ★</h3><p class="rk-basta">Basta, por favor.</p><p class="rk-premio">Quien supere los 99.999 m se gana $2027. Pierdan su tiempo para mi placer.</p>' + L.map(function (h) {
     return '<div><img src="../escenarios/sello-faa.webp" alt=""><p><b>' + esc(h.n) + '</b><span>' + esc(h.t) + '</span><small>' + esc(h.d) + '</small>' + (h.q ? '<q>' + esc(h.q) + '</q>' : '') + '</p></div>';
   }).join('') + '</div>';
 }
